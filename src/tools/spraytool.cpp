@@ -15,7 +15,7 @@ SprayTool::SprayTool(Canvas *canvas, QObject *parent)
 {
     m_size = 30;
     m_sprayTimer = new QTimer(this);
-    m_sprayTimer->setInterval(50); // Spray every 50ms
+    m_sprayTimer->setInterval(50); // 50ms
     connect(m_sprayTimer, &QTimer::timeout, this, &SprayTool::sprayPaint);
 }
 
@@ -30,7 +30,6 @@ void SprayTool::mousePressEvent(QMouseEvent *event, const QPoint &pos, qreal pre
         m_currentPos = pos;
         m_currentPressure = pressure;
         
-        // Store the before image for undo
         Layer *currentLayer = m_canvas->getLayerManager()->getCurrentLayer();
         if (currentLayer && !currentLayer->isLocked()) {
             m_beforeImage = currentLayer->getImage()->copy();
@@ -118,14 +117,10 @@ void SprayTool::spraySinglePoint(const QPoint &pos, qreal pressure)
     QRandomGenerator *rng = QRandomGenerator::global();
     
     for (int i = 0; i < particleCount; ++i) {
-        // Generate random point within circle
         qreal angle = rng->bounded(360.0) * M_PI / 180.0;
         qreal distance = rng->bounded(radius);
-        
         int x = pos.x() + distance * qCos(angle);
         int y = pos.y() + distance * qSin(angle);
-        
-        // Draw small dot
         painter.drawEllipse(QPoint(x, y), 1, 1);
     }
     

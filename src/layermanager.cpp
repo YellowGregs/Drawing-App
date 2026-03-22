@@ -14,6 +14,18 @@ LayerManager::~LayerManager()
     qDeleteAll(m_layers);
 }
 
+void LayerManager::reset(const QSize &documentSize)
+{
+    qDeleteAll(m_layers);
+    m_layers.clear();
+    m_documentSize = documentSize;
+    m_currentLayerIndex = -1;
+    m_layerCounter = 1;
+
+    emit layersChanged();
+    emit currentLayerChanged(m_currentLayerIndex);
+}
+
 Layer* LayerManager::addLayer(const QString &name)
 {
     QString layerName = name.isEmpty() ? QString("Layer %1").arg(m_layerCounter++) : name;
@@ -128,8 +140,47 @@ void LayerManager::mergeDown()
                     currentLayer->getBlendMode(), currentLayer->getOpacity());
     
     removeLayer(m_currentLayerIndex);
-    m_currentLayerIndex--;
-    
+    emit currentLayerChanged(m_currentLayerIndex);
+}
+
+void LayerManager::mergeAllVisible()
+{
+    if (m_layers.count() <= 1) {
+        return;
+    }
+
+    int firstVisible = -1;
+    for (int i = 0; i < m_layers.count(); ++i) {
+        if (m_layers[i]->isVisible()) {
+            firstVisible = i;
+            break;
+        }
+    }
+
+    if (firstVisible == -1) {
+        return;
+    }
+
+    Layer *targetLayer = m_layers[firstVisible];
+
+    for (int i = firstVisible + 1; i < m_layers.count();) {
+        if (m_layers[i]->isVisible()) {
+            Layer::composite(*targetLayer->getImage(), *m_layers[i]->getImage(),
+                            m_layers[i]->getBlendMode(), m_layers[i]->getOpacity());
+            delete m_layers.takeAt(i);
+            if (m_currentLayerIndex > i) {
+                m_currentLayerIndex--;
+            }
+        } else {
+            ++i;
+        }
+    }
+
+    if (m_currentLayerIndex >= m_layers.count()) {
+        m_currentLayerIndex = m_layers.count() - 1;
+    }
+
+    emit layersChanged();
     emit currentLayerChanged(m_currentLayerIndex);
 }
 

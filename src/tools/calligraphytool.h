@@ -30,8 +30,8 @@ private:
     
     QImage m_strokeBuffer;
     QImage m_beforeImage;
-    qreal m_angle;        // Pen angle in degrees
-    qreal m_widthRatio;   // Width ratio (narrow/wide)
+    qreal m_angle;
+    qreal m_widthRatio;
 };
 
 #endif // CALLIGRAPHYTOOL_H

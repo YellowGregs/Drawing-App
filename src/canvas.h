@@ -5,11 +5,14 @@
 #include <QImage>
 #include <QPoint>
 #include <QColor>
+#include <QRect>
+#include <QVector>
+#include "canvasitem.h"
 
 class LayerManager;
 class Tool;
 class CommandHistory;
-
+class FilterBase;
 class Canvas : public QWidget
 {
     Q_OBJECT
@@ -22,6 +25,27 @@ public:
     void newDocument(int width, int height, const QColor &backgroundColor = Qt::white);
     bool loadDocument(const QString &filePath);
     bool saveDocument(const QString &filePath);
+    bool resizeDocument(const QSize &newSize, const QColor &fillColor = Qt::transparent);
+    bool cropDocument(const QRect &cropRect);
+    bool rotateDocument90(bool clockwise = true);
+    bool flipDocument(bool horizontal, bool vertical);
+    bool applyFilterToCurrentLayer(FilterBase &filter);
+    bool clearCurrentLayer();
+    bool pasteImage(const QImage &image);
+
+    int addTextItem(const QPoint &position, const QString &text, const QFont &font, const QColor &color, qreal opacity);
+    int addShapeItem(const QString &shapeType, const QPoint &start, const QPoint &end, const QColor &color,
+                     qreal opacity, int strokeWidth, bool filled);
+    bool selectItemAt(const QPoint &pos);
+    void clearItemSelection();
+    bool startItemInteraction(const QPoint &pos);
+    void updateItemInteraction(const QPoint &pos);
+    void finishItemInteraction();
+    bool hasSelectedItem() const;
+    bool editSelectedText(const QString &text, const QFont &font);
+    bool updateSelectedShape(bool filled, int strokeWidth);
+    bool updateSelectedTextFont(const QFont &font);
+    QString selectedText() const;
     
     // Layer management
     LayerManager* getLayerManager() const { return m_layerManager; }
@@ -84,6 +108,9 @@ private:
     void updateViewport();
     void drawGrid(QPainter &painter);
     void drawRulers(QPainter &painter);
+    void drawCanvasItems(QPainter &painter, bool includeSelection = true) const;
+    int findItemAt(const QPointF &pos) const;
+    bool shouldShowBrushCursor() const;
     
     LayerManager *m_layerManager;
     Tool *m_currentTool;
@@ -108,6 +135,11 @@ private:
     QPointF m_tabletTilt;
     
     bool m_showBrushCursor;
+    QVector<CanvasItem> m_items;
+    int m_selectedItemIndex;
+    bool m_isDraggingItem;
+    bool m_isResizingItem;
+    QPointF m_lastItemPoint;
 };
 
 #endif // CANVAS_H

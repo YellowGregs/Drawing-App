@@ -17,29 +17,25 @@ public:
     explicit Tool(Canvas *canvas, QObject *parent = nullptr);
     virtual ~Tool();
 
-    // Event handlers
     virtual void mousePressEvent(QMouseEvent *event, const QPoint &pos, qreal pressure) = 0;
     virtual void mouseMoveEvent(QMouseEvent *event, const QPoint &pos, qreal pressure) = 0;
     virtual void mouseReleaseEvent(QMouseEvent *event, const QPoint &pos, qreal pressure) = 0;
     
-    // Drawing
     virtual void drawOverlay(QPainter &painter);
     
-    // Tool properties
     virtual QString getName() const = 0;
     virtual QIcon getIcon() const { return QIcon(); }
     
-    // Common properties
-    void setSize(int size) { m_size = size; }
+    void setSize(int size);
     int getSize() const { return m_size; }
     
-    void setOpacity(qreal opacity) { m_opacity = qBound(0.0, opacity, 1.0); }
+    void setOpacity(qreal opacity);
     qreal getOpacity() const { return m_opacity; }
     
-    void setHardness(qreal hardness) { m_hardness = qBound(0.0, hardness, 1.0); }
+    void setHardness(qreal hardness);
     qreal getHardness() const { return m_hardness; }
     
-    void setSpacing(qreal spacing) { m_spacing = spacing; }
+    void setSpacing(qreal spacing);
     qreal getSpacing() const { return m_spacing; }
 
 signals:

@@ -33,7 +33,7 @@ NewDocumentDialog::NewDocumentDialog(QWidget *parent)
     QFormLayout *formLayout = new QFormLayout();
     formLayout->addRow(tr("Preset:"), m_presetComboBox);
     
-    // Width and height
+    //
     m_widthSpinBox = new QSpinBox(this);
     m_widthSpinBox->setRange(1, 10000);
     m_widthSpinBox->setValue(800);
@@ -44,7 +44,7 @@ NewDocumentDialog::NewDocumentDialog(QWidget *parent)
     m_heightSpinBox->setValue(600);
     formLayout->addRow(tr("Height:"), m_heightSpinBox);
     
-    // Background color
+    //
     QHBoxLayout *bgLayout = new QHBoxLayout();
     m_bgColorButton = new QPushButton(this);
     m_bgColorButton->setFixedSize(50, 25);
@@ -58,7 +58,7 @@ NewDocumentDialog::NewDocumentDialog(QWidget *parent)
     
     mainLayout->addLayout(formLayout);
     
-    // Buttons
+    // 
     QDialogButtonBox *buttonBox = new QDialogButtonBox(
         QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
     connect(buttonBox, &QDialogButtonBox::accepted, this, &QDialog::accept);

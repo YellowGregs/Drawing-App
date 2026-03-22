@@ -18,7 +18,6 @@ void PolygonTool::mousePressEvent(QMouseEvent *event, const QPoint &pos, qreal p
         m_points.append(pos);
         m_isDrawing = true;
     } else if (event->button() == Qt::RightButton && !m_points.isEmpty()) {
-        // Finish polygon
         Layer *currentLayer = m_canvas->getLayerManager()->getCurrentLayer();
         if (currentLayer && !currentLayer->isLocked()) {
             QPainter painter(currentLayer->getImage());

@@ -19,3 +19,47 @@ void Tool::drawOverlay(QPainter &painter)
 {
     // Default: no overlay
 }
+
+void Tool::setSize(int size)
+{
+    const int clampedSize = qMax(1, size);
+    if (m_size == clampedSize) {
+        return;
+    }
+
+    m_size = clampedSize;
+    emit propertyChanged();
+}
+
+void Tool::setOpacity(qreal opacity)
+{
+    const qreal clampedOpacity = qBound(0.0, opacity, 1.0);
+    if (qFuzzyCompare(m_opacity, clampedOpacity)) {
+        return;
+    }
+
+    m_opacity = clampedOpacity;
+    emit propertyChanged();
+}
+
+void Tool::setHardness(qreal hardness)
+{
+    const qreal clampedHardness = qBound(0.0, hardness, 1.0);
+    if (qFuzzyCompare(m_hardness, clampedHardness)) {
+        return;
+    }
+
+    m_hardness = clampedHardness;
+    emit propertyChanged();
+}
+
+void Tool::setSpacing(qreal spacing)
+{
+    const qreal clampedSpacing = qMax(0.01, spacing);
+    if (qFuzzyCompare(m_spacing, clampedSpacing)) {
+        return;
+    }
+
+    m_spacing = clampedSpacing;
+    emit propertyChanged();
+}

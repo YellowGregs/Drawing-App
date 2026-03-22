@@ -51,7 +51,6 @@ public:
     void fill(const QColor &color);
     Layer* duplicate() const;
     
-    // Compositing
     static void composite(QImage &destination, const QImage &source, 
                          BlendMode mode, qreal opacity);
 

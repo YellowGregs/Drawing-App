@@ -185,6 +185,9 @@ private:
     
     // Actions - Settings
     QAction *m_preferencesAction;
+    QAction *m_darkThemeAction;
+    QAction *m_lightThemeAction;
+    QAction *m_systemThemeAction;
     
     // Actions - Help
     QAction *m_aboutAction;

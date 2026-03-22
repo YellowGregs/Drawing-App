@@ -9,7 +9,6 @@ QImage SharpenFilter::apply(const QImage &source)
 {
     QImage result = source;
     
-    // Sharpen kernel
     qreal kernel[3][3] = {
         { 0, -1 * m_amount,  0},
         {-1 * m_amount, 1 + 4 * m_amount, -1 * m_amount},

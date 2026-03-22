@@ -1,70 +1,414 @@
 #include "tooloptionswidget.h"
-#include "brushpreview.h"
+#include "../canvas.h"
+#include "../tools/brushtool.h"
+#include "../tools/texttool.h"
+#include "../tools/rectangletool.h"
+#include "../tools/ellipsetool.h"
+#include "../tools/linetool.h"
 #include "../tools/tool.h"
+#include "../thememanager.h"
+#include "brushpreview.h"
 #include <QVBoxLayout>
 #include <QHBoxLayout>
+#include <QGridLayout>
+#include <QGroupBox>
 #include <QLabel>
 #include <QSlider>
 #include <QSpinBox>
-#include <QGroupBox>
+#include <QCheckBox>
+#include <QComboBox>
+#include <QFontComboBox>
+#include <QPushButton>
+#include <QColorDialog>
+#include <QFontDatabase>
+#include <QStyle>
 
 ToolOptionsWidget::ToolOptionsWidget(QWidget *parent)
     : QWidget(parent)
     , m_currentTool(nullptr)
+    , m_canvas(nullptr)
 {
+    setupUI();
+}
+
+ToolOptionsWidget::~ToolOptionsWidget() = default;
+
+void ToolOptionsWidget::setupUI()
+{
+    setObjectName("toolOptionsWidget");
+
     QVBoxLayout *mainLayout = new QVBoxLayout(this);
-    
-    // Brush preview
-    m_brushPreview = new BrushPreview(this);
-    mainLayout->addWidget(m_brushPreview);
-    
-    // Size control
+    mainLayout->setContentsMargins(12, 12, 12, 12);
+    mainLayout->setSpacing(12);
+
+    // Title
+    QLabel *titleLabel = new QLabel(tr("Tool Options"), this);
+    QFont titleFont = titleLabel->font();
+    titleFont.setBold(true);
+    titleFont.setPointSize(11);
+    titleLabel->setFont(titleFont);
+    mainLayout->addWidget(titleLabel);
+
+    QWidget *contentWidget = new QWidget(this);
+    QVBoxLayout *contentLayout = new QVBoxLayout(contentWidget);
+    contentLayout->setContentsMargins(0, 0, 0, 0);
+    contentLayout->setSpacing(0);
+
+    createBrushSection();
+    createShapeSection();
+    createSelectionSection();
+    createTextSection();
+
+    contentLayout->addWidget(m_brushSection);
+    contentLayout->addWidget(m_shapeSection);
+    contentLayout->addWidget(m_selectionSection);
+    contentLayout->addWidget(m_textSection);
+    contentLayout->addStretch();
+
+    mainLayout->addWidget(contentWidget);
+    updateVisibility();
+}
+
+void ToolOptionsWidget::createBrushSection()
+{
+    m_brushSection = createSection(tr("Brush"));
+    QVBoxLayout *layout = qobject_cast<QVBoxLayout*>(m_brushSection->layout());
+
+    // Size
     QHBoxLayout *sizeLayout = new QHBoxLayout();
-    sizeLayout->addWidget(new QLabel(tr("Size:")));
+    sizeLayout->addWidget(new QLabel(tr("Size:"), this));
     m_sizeSpinBox = new QSpinBox(this);
-    m_sizeSpinBox->setRange(1, 500);
-    m_sizeSpinBox->setValue(20);
-    connect(m_sizeSpinBox, QOverload<int>::of(&QSpinBox::valueChanged), 
-            this, &ToolOptionsWidget::onSizeChanged);
+    m_sizeSpinBox->setRange(1, 1000);
+    m_sizeSpinBox->setSuffix(" px");
+    m_sizeSpinBox->setFixedWidth(80);
     sizeLayout->addWidget(m_sizeSpinBox);
-    mainLayout->addLayout(sizeLayout);
-    
-    // Opacity control
+    layout->addLayout(sizeLayout);
+
+    m_sizeSlider = new QSlider(Qt::Horizontal, this);
+    m_sizeSlider->setRange(1, 500);
+    layout->addWidget(m_sizeSlider);
+
+    connect(m_sizeSpinBox, QOverload<int>::of(&QSpinBox::valueChanged),
+            this, &ToolOptionsWidget::onSizeChanged);
+    connect(m_sizeSlider, &QSlider::valueChanged,
+            m_sizeSpinBox, &QSpinBox::setValue);
+    connect(m_sizeSpinBox, QOverload<int>::of(&QSpinBox::valueChanged),
+            m_sizeSlider, &QSlider::setValue);
+
+    addSeparator();
+
+    // Opacity
     QHBoxLayout *opacityLayout = new QHBoxLayout();
-    opacityLayout->addWidget(new QLabel(tr("Opacity:")));
+    opacityLayout->addWidget(new QLabel(tr("Opacity:"), this));
+    m_opacityLabel = new QLabel("100%", this);
+    m_opacityLabel->setAlignment(Qt::AlignRight);
+    opacityLayout->addWidget(m_opacityLabel);
+    layout->addLayout(opacityLayout);
+
     m_opacitySlider = new QSlider(Qt::Horizontal, this);
     m_opacitySlider->setRange(0, 100);
     m_opacitySlider->setValue(100);
-    connect(m_opacitySlider, &QSlider::valueChanged, 
-            this, &ToolOptionsWidget::onOpacityChanged);
-    opacityLayout->addWidget(m_opacitySlider);
-    mainLayout->addLayout(opacityLayout);
-    
-    // Hardness control
+    layout->addWidget(m_opacitySlider);
+
+    connect(m_opacitySlider, &QSlider::valueChanged, this, [this](int val) {
+        m_opacityLabel->setText(QString("%1%").arg(val));
+        onOpacityChanged(val);
+    });
+
+    addSeparator();
+
+    // Hardness
     QHBoxLayout *hardnessLayout = new QHBoxLayout();
-    hardnessLayout->addWidget(new QLabel(tr("Hardness:")));
+    hardnessLayout->addWidget(new QLabel(tr("Hardness:"), this));
+    m_hardnessLabel = new QLabel("100%", this);
+    m_hardnessLabel->setAlignment(Qt::AlignRight);
+    hardnessLayout->addWidget(m_hardnessLabel);
+    layout->addLayout(hardnessLayout);
+
     m_hardnessSlider = new QSlider(Qt::Horizontal, this);
     m_hardnessSlider->setRange(0, 100);
-    m_hardnessSlider->setValue(50);
-    connect(m_hardnessSlider, &QSlider::valueChanged, 
-            this, &ToolOptionsWidget::onHardnessChanged);
-    hardnessLayout->addWidget(m_hardnessSlider);
-    mainLayout->addLayout(hardnessLayout);
-    
-    mainLayout->addStretch();
+    m_hardnessSlider->setValue(100);
+    layout->addWidget(m_hardnessSlider);
+
+    connect(m_hardnessSlider, &QSlider::valueChanged, this, [this](int val) {
+        m_hardnessLabel->setText(QString("%1%").arg(val));
+        onHardnessChanged(val);
+    });
+
+    addSeparator();
+
+    // Spacing
+    QHBoxLayout *spacingLayout = new QHBoxLayout();
+    spacingLayout->addWidget(new QLabel(tr("Spacing:"), this));
+    m_spacingLabel = new QLabel("25%", this);
+    m_spacingLabel->setAlignment(Qt::AlignRight);
+    spacingLayout->addWidget(m_spacingLabel);
+    layout->addLayout(spacingLayout);
+
+    m_spacingSlider = new QSlider(Qt::Horizontal, this);
+    m_spacingSlider->setRange(1, 200);
+    m_spacingSlider->setValue(25);
+    layout->addWidget(m_spacingSlider);
+
+    connect(m_spacingSlider, &QSlider::valueChanged, this, [this](int val) {
+        m_spacingLabel->setText(QString("%1%").arg(val));
+        onSpacingChanged(val);
+    });
+
+    addSeparator();
+
+    QHBoxLayout *styleLayout = new QHBoxLayout();
+    styleLayout->addWidget(new QLabel(tr("Stroke:"), this));
+    m_brushStyleCombo = new QComboBox(this);
+    m_brushStyleCombo->addItem(tr("Soft Round"), BrushTool::SoftRound);
+    m_brushStyleCombo->addItem(tr("Square"), BrushTool::Square);
+    m_brushStyleCombo->addItem(tr("Marker"), BrushTool::Marker);
+    styleLayout->addWidget(m_brushStyleCombo);
+    layout->addLayout(styleLayout);
+
+    connect(m_brushStyleCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int) {
+        if (BrushTool *brushTool = qobject_cast<BrushTool*>(m_currentTool)) {
+            brushTool->setStrokeStyle(static_cast<BrushTool::StrokeStyle>(m_brushStyleCombo->currentData().toInt()));
+            m_brushPreview->update();
+        }
+    });
+
+    addSeparator();
+
+    // Brush preview
+    m_brushPreview = new BrushPreview(this);
+    m_brushPreview->setFixedHeight(80);
+    layout->addWidget(m_brushPreview);
+}
+
+void ToolOptionsWidget::createShapeSection()
+{
+    m_shapeSection = createSection(tr("Shape"));
+    QVBoxLayout *layout = qobject_cast<QVBoxLayout*>(m_shapeSection->layout());
+
+    // Fill and stroke options
+    m_fillCheckBox = new QCheckBox(tr("Fill"), this);
+    m_fillCheckBox->setChecked(true);
+    layout->addWidget(m_fillCheckBox);
+
+    m_strokeCheckBox = new QCheckBox(tr("Stroke"), this);
+    m_strokeCheckBox->setChecked(true);
+    layout->addWidget(m_strokeCheckBox);
+
+    QHBoxLayout *strokeWidthLayout = new QHBoxLayout();
+    strokeWidthLayout->addWidget(new QLabel(tr("Stroke Width:"), this));
+    m_strokeWidthSpinBox = new QSpinBox(this);
+    m_strokeWidthSpinBox->setRange(1, 100);
+    m_strokeWidthSpinBox->setValue(2);
+    m_strokeWidthSpinBox->setSuffix(" px");
+    strokeWidthLayout->addWidget(m_strokeWidthSpinBox);
+    layout->addLayout(strokeWidthLayout);
+
+    m_antiAliasCheckBox = new QCheckBox(tr("Anti-aliasing"), this);
+    m_antiAliasCheckBox->setChecked(true);
+    layout->addWidget(m_antiAliasCheckBox);
+
+    connect(m_fillCheckBox, &QCheckBox::toggled, this, &ToolOptionsWidget::onFillToggled);
+    connect(m_strokeCheckBox, &QCheckBox::toggled, this, &ToolOptionsWidget::onStrokeToggled);
+    connect(m_strokeWidthSpinBox, QOverload<int>::of(&QSpinBox::valueChanged),
+            this, &ToolOptionsWidget::onStrokeWidthChanged);
+    connect(m_antiAliasCheckBox, &QCheckBox::toggled, this, &ToolOptionsWidget::onAntiAliasToggled);
+}
+
+void ToolOptionsWidget::createSelectionSection()
+{
+    m_selectionSection = createSection(tr("Selection"));
+    QVBoxLayout *layout = qobject_cast<QVBoxLayout*>(m_selectionSection->layout());
+
+    // Selection mode
+    QHBoxLayout *modeLayout = new QHBoxLayout();
+    modeLayout->addWidget(new QLabel(tr("Mode:"), this));
+    m_selectionModeCombo = new QComboBox(this);
+    m_selectionModeCombo->addItem(tr("Replace"));
+    m_selectionModeCombo->addItem(tr("Add"));
+    m_selectionModeCombo->addItem(tr("Subtract"));
+    m_selectionModeCombo->addItem(tr("Intersect"));
+    modeLayout->addWidget(m_selectionModeCombo);
+    layout->addLayout(modeLayout);
+
+    // Feather
+    QHBoxLayout *featherLayout = new QHBoxLayout();
+    featherLayout->addWidget(new QLabel(tr("Feather:"), this));
+    m_featherLabel = new QLabel("0 px", this);
+    m_featherLabel->setAlignment(Qt::AlignRight);
+    featherLayout->addWidget(m_featherLabel);
+    layout->addLayout(featherLayout);
+
+    m_featherSlider = new QSlider(Qt::Horizontal, this);
+    m_featherSlider->setRange(0, 100);
+    layout->addWidget(m_featherSlider);
+
+    connect(m_selectionModeCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
+            this, &ToolOptionsWidget::onSelectionModeChanged);
+    connect(m_featherSlider, &QSlider::valueChanged, this, [this](int val) {
+        m_featherLabel->setText(QString("%1 px").arg(val));
+        onFeatherRadiusChanged(val);
+    });
+}
+
+void ToolOptionsWidget::createTextSection()
+{
+    m_textSection = createSection(tr("Text"));
+    QVBoxLayout *layout = qobject_cast<QVBoxLayout*>(m_textSection->layout());
+
+    // Font family
+    QHBoxLayout *fontLayout = new QHBoxLayout();
+    fontLayout->addWidget(new QLabel(tr("Font:"), this));
+    m_fontFamilyCombo = new QFontComboBox(this);
+    fontLayout->addWidget(m_fontFamilyCombo);
+    layout->addLayout(fontLayout);
+
+    // Font size
+    QHBoxLayout *sizeLayout = new QHBoxLayout();
+    sizeLayout->addWidget(new QLabel(tr("Size:"), this));
+    m_fontSizeSpinBox = new QSpinBox(this);
+    m_fontSizeSpinBox->setRange(6, 288);
+    m_fontSizeSpinBox->setValue(24);
+    m_fontSizeSpinBox->setSuffix(" pt");
+    sizeLayout->addWidget(m_fontSizeSpinBox);
+    layout->addLayout(sizeLayout);
+
+    // Style
+    QHBoxLayout *styleLayout = new QHBoxLayout();
+    m_boldCheckBox = new QCheckBox(tr("Bold"), this);
+    m_italicCheckBox = new QCheckBox(tr("Italic"), this);
+    styleLayout->addWidget(m_boldCheckBox);
+    styleLayout->addWidget(m_italicCheckBox);
+    styleLayout->addStretch();
+    layout->addLayout(styleLayout);
+
+    connect(m_fontFamilyCombo, &QFontComboBox::currentFontChanged, this, [this](const QFont &font) {
+        onFontFamilyChanged(font.family());
+    });
+    connect(m_fontSizeSpinBox, QOverload<int>::of(&QSpinBox::valueChanged),
+            this, &ToolOptionsWidget::onFontSizeChanged);
+    connect(m_boldCheckBox, &QCheckBox::toggled, this, &ToolOptionsWidget::onTextBoldToggled);
+    connect(m_italicCheckBox, &QCheckBox::toggled, this, &ToolOptionsWidget::onTextItalicToggled);
+}
+
+QWidget* ToolOptionsWidget::createSection(const QString &title)
+{
+    QGroupBox *section = new QGroupBox(title, this);
+    section->setFlat(true);
+    QVBoxLayout *layout = new QVBoxLayout(section);
+    layout->setContentsMargins(8, 12, 8, 8);
+    layout->setSpacing(8);
+    return section;
+}
+
+void ToolOptionsWidget::addSeparator()
+{
+    if (QVBoxLayout *layout = qobject_cast<QVBoxLayout*>(m_brushSection->layout())) {
+        QFrame *line = new QFrame(this);
+        line->setFrameShape(QFrame::HLine);
+        line->setStyleSheet("color: " + ThemeManager::instance()->borderColor().name() + ";");
+        layout->addWidget(line);
+    }
 }
 
 void ToolOptionsWidget::setTool(Tool *tool)
 {
+    if (m_currentTool) {
+        disconnect(m_currentTool, nullptr, this, nullptr);
+    }
+
     m_currentTool = tool;
     updateFromTool();
+    updateVisibility();
+
+    if (m_currentTool) {
+        connect(m_currentTool, &Tool::propertyChanged, this, &ToolOptionsWidget::updateFromTool);
+    }
+}
+
+void ToolOptionsWidget::updateFromTool()
+{
+    if (!m_currentTool) return;
+
+    // blocks signals to prevent feedback loops
+    m_sizeSpinBox->blockSignals(true);
+    m_sizeSlider->blockSignals(true);
+    m_opacitySlider->blockSignals(true);
+    m_hardnessSlider->blockSignals(true);
+    m_spacingSlider->blockSignals(true);
+    m_brushStyleCombo->blockSignals(true);
+
+    m_sizeSpinBox->setValue(m_currentTool->getSize());
+    m_sizeSlider->setValue(qMin(m_currentTool->getSize(), 500));
+    m_opacitySlider->setValue(qRound(m_currentTool->getOpacity() * 100));
+    m_hardnessSlider->setValue(qRound(m_currentTool->getHardness() * 100));
+    m_spacingSlider->setValue(qRound(m_currentTool->getSpacing() * 100));
+
+    m_opacityLabel->setText(QString("%1%").arg(qRound(m_currentTool->getOpacity() * 100)));
+    m_hardnessLabel->setText(QString("%1%").arg(qRound(m_currentTool->getHardness() * 100)));
+    m_spacingLabel->setText(QString("%1%").arg(qRound(m_currentTool->getSpacing() * 100)));
+
+    if (BrushTool *brushTool = qobject_cast<BrushTool*>(m_currentTool)) {
+        const int styleIndex = m_brushStyleCombo->findData(brushTool->strokeStyle());
+        if (styleIndex >= 0) {
+            m_brushStyleCombo->setCurrentIndex(styleIndex);
+        }
+    }
+
+    if (TextTool *textTool = qobject_cast<TextTool*>(m_currentTool)) {
+        const QFont font = textTool->getFont();
+        m_fontFamilyCombo->setCurrentFont(font);
+        m_fontSizeSpinBox->setValue(font.pointSize() > 0 ? font.pointSize() : 24);
+        m_boldCheckBox->setChecked(font.bold());
+        m_italicCheckBox->setChecked(font.italic());
+    }
+
+    if (RectangleTool *rectangleTool = qobject_cast<RectangleTool*>(m_currentTool)) {
+        m_fillCheckBox->setChecked(rectangleTool->isFilled());
+        m_strokeWidthSpinBox->setValue(rectangleTool->getSize());
+    } else if (EllipseTool *ellipseTool = qobject_cast<EllipseTool*>(m_currentTool)) {
+        m_fillCheckBox->setChecked(ellipseTool->isFilled());
+        m_strokeWidthSpinBox->setValue(ellipseTool->getSize());
+    } else if (LineTool *lineTool = qobject_cast<LineTool*>(m_currentTool)) {
+        m_strokeWidthSpinBox->setValue(lineTool->getSize());
+    }
+
+    m_sizeSpinBox->blockSignals(false);
+    m_sizeSlider->blockSignals(false);
+    m_opacitySlider->blockSignals(false);
+    m_hardnessSlider->blockSignals(false);
+    m_spacingSlider->blockSignals(false);
+    m_brushStyleCombo->blockSignals(false);
+
+    m_brushPreview->update();
+}
+
+void ToolOptionsWidget::updateVisibility()
+{
+    if (!m_currentTool) {
+        m_brushSection->setVisible(true);
+        m_shapeSection->setVisible(false);
+        m_selectionSection->setVisible(false);
+        m_textSection->setVisible(false);
+        return;
+    }
+
+    QString toolName = m_currentTool->getName();
+
+    m_brushSection->setVisible(true); // Most tools use brush settings
+    m_shapeSection->setVisible(toolName == tr("Rectangle") ||
+                                  toolName == tr("Ellipse") ||
+                                  toolName == tr("Line") ||
+                                  toolName == tr("Polygon"));
+    m_selectionSection->setVisible(toolName == tr("Select"));
+    m_textSection->setVisible(toolName == tr("Text"));
 }
 
 void ToolOptionsWidget::onSizeChanged(int value)
 {
     if (m_currentTool) {
         m_currentTool->setSize(value);
-        m_brushPreview->setSize(value);
+        m_brushPreview->update();
     }
 }
 
@@ -72,6 +416,7 @@ void ToolOptionsWidget::onOpacityChanged(int value)
 {
     if (m_currentTool) {
         m_currentTool->setOpacity(value / 100.0);
+        m_brushPreview->update();
     }
 }
 
@@ -79,26 +424,85 @@ void ToolOptionsWidget::onHardnessChanged(int value)
 {
     if (m_currentTool) {
         m_currentTool->setHardness(value / 100.0);
-        m_brushPreview->setHardness(value / 100.0);
+        m_brushPreview->update();
     }
 }
 
-void ToolOptionsWidget::updateFromTool()
+void ToolOptionsWidget::onSpacingChanged(int value)
 {
-    if (!m_currentTool) return;
-    
-    m_sizeSpinBox->blockSignals(true);
-    m_opacitySlider->blockSignals(true);
-    m_hardnessSlider->blockSignals(true);
-    
-    m_sizeSpinBox->setValue(m_currentTool->getSize());
-    m_opacitySlider->setValue(m_currentTool->getOpacity() * 100);
-    m_hardnessSlider->setValue(m_currentTool->getHardness() * 100);
-    
-    m_brushPreview->setSize(m_currentTool->getSize());
-    m_brushPreview->setHardness(m_currentTool->getHardness());
-    
-    m_sizeSpinBox->blockSignals(false);
-    m_opacitySlider->blockSignals(false);
-    m_hardnessSlider->blockSignals(false);
+    if (m_currentTool) {
+        m_currentTool->setSpacing(value / 100.0);
+    }
+}
+
+void ToolOptionsWidget::onFillToggled(bool checked)
+{
+    if (RectangleTool *tool = qobject_cast<RectangleTool*>(m_currentTool)) {
+        tool->setFilled(checked);
+    } else if (EllipseTool *tool = qobject_cast<EllipseTool*>(m_currentTool)) {
+        tool->setFilled(checked);
+    }
+
+    if (m_canvas) {
+        m_canvas->updateSelectedShape(checked, m_strokeWidthSpinBox->value());
+    }
+}
+
+void ToolOptionsWidget::onStrokeToggled(bool checked) { Q_UNUSED(checked) }
+void ToolOptionsWidget::onFillColorChanged() {}
+void ToolOptionsWidget::onStrokeWidthChanged(int value)
+{
+    if (m_currentTool) {
+        m_currentTool->setSize(value);
+    }
+
+    if (m_canvas) {
+        m_canvas->updateSelectedShape(m_fillCheckBox->isChecked(), value);
+    }
+}
+void ToolOptionsWidget::onAntiAliasToggled(bool checked) { Q_UNUSED(checked) }
+void ToolOptionsWidget::onSelectionModeChanged(int index) { Q_UNUSED(index) }
+void ToolOptionsWidget::onFeatherRadiusChanged(int value) { Q_UNUSED(value) }
+void ToolOptionsWidget::onFontSizeChanged(int value)
+{
+    if (TextTool *textTool = qobject_cast<TextTool*>(m_currentTool)) {
+        QFont font = textTool->getFont();
+        font.setPointSize(value);
+        textTool->setFont(font);
+    }
+
+    if (m_canvas) {
+        QFont font(m_fontFamilyCombo->currentText(), value);
+        font.setPointSize(value);
+        font.setBold(m_boldCheckBox->isChecked());
+        font.setItalic(m_italicCheckBox->isChecked());
+        m_canvas->updateSelectedTextFont(font);
+    }
+}
+
+void ToolOptionsWidget::onFontFamilyChanged(const QString &family)
+{
+    QFont font(family, m_fontSizeSpinBox->value());
+    font.setBold(m_boldCheckBox->isChecked());
+    font.setItalic(m_italicCheckBox->isChecked());
+
+    if (TextTool *textTool = qobject_cast<TextTool*>(m_currentTool)) {
+        textTool->setFont(font);
+    }
+
+    if (m_canvas) {
+        m_canvas->updateSelectedTextFont(font);
+    }
+}
+
+void ToolOptionsWidget::onTextBoldToggled(bool checked)
+{
+    Q_UNUSED(checked)
+    onFontFamilyChanged(m_fontFamilyCombo->currentText());
+}
+
+void ToolOptionsWidget::onTextItalicToggled(bool checked)
+{
+    Q_UNUSED(checked)
+    onFontFamilyChanged(m_fontFamilyCombo->currentText());
 }

@@ -73,7 +73,7 @@ bool FileManager::loadProject(const QString &filePath, LayerManager *layerManage
     QSize docSize;
     in >> docSize;
     
-    // Read layer count
+    // reads layer count
     quint32 layerCount;
     in >> layerCount;
     

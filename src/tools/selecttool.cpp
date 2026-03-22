@@ -10,50 +10,38 @@ SelectTool::SelectTool(Canvas *canvas, QObject *parent)
 
 void SelectTool::mousePressEvent(QMouseEvent *event, const QPoint &pos, qreal pressure)
 {
-    if (event->button() == Qt::LeftButton) {
-        m_isDrawing = true;
-        m_startPoint = pos;
-        m_endPoint = pos;
+    if (event->button() != Qt::LeftButton) {
+        return;
     }
+
+    m_isDrawing = false;
+    m_startPoint = pos;
+    m_endPoint = pos;
+
+    if (!m_canvas->selectItemAt(pos)) {
+        m_canvas->clearSelection();
+        return;
+    }
+
+    m_canvas->startItemInteraction(pos);
 }
 
 void SelectTool::mouseMoveEvent(QMouseEvent *event, const QPoint &pos, qreal pressure)
 {
-    if (m_isDrawing) {
-        m_endPoint = pos;
-    }
+    Q_UNUSED(event)
+    m_endPoint = pos;
+    m_canvas->updateItemInteraction(pos);
 }
 
 void SelectTool::mouseReleaseEvent(QMouseEvent *event, const QPoint &pos, qreal pressure)
 {
-    if (event->button() == Qt::LeftButton && m_isDrawing) {
-        m_isDrawing = false;
+    if (event->button() == Qt::LeftButton) {
         m_endPoint = pos;
-        // TODO: Create actual selection
+        m_canvas->finishItemInteraction();
     }
 }
 
 void SelectTool::drawOverlay(QPainter &painter)
 {
-    if (m_isDrawing) {
-        painter.save();
-        painter.setPen(QPen(Qt::black, 1, Qt::DashLine));
-        
-        QRect rect(m_startPoint, m_endPoint);
-        
-        switch (m_selectMode) {
-            case Rectangular:
-                painter.drawRect(rect.normalized());
-                break;
-            case Elliptical:
-                painter.drawEllipse(rect.normalized());
-                break;
-            case Lasso:
-            case MagicWand:
-                // TODO: Implement
-                break;
-        }
-        
-        painter.restore();
-    }
+    Q_UNUSED(painter)
 }

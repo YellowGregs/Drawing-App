@@ -17,10 +17,10 @@ public:
     
     QString getName() const override { return tr("Text"); }
     
-    void setFont(const QFont &font) { m_font = font; }
+    void setFont(const QFont &font) { m_font = font; emit propertyChanged(); }
     QFont getFont() const { return m_font; }
     
-    void setText(const QString &text) { m_text = text; }
+    void setText(const QString &text) { m_text = text; emit propertyChanged(); }
     QString getText() const { return m_text; }
 
 private:

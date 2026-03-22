@@ -13,6 +13,9 @@ public:
     explicit LayerManager(const QSize &documentSize, QObject *parent = nullptr);
     ~LayerManager();
 
+    void reset(const QSize &documentSize);
+    void setDocumentSize(const QSize &documentSize) { m_documentSize = documentSize; }
+
     Layer* addLayer(const QString &name = QString());
     void insertLayer(int index, Layer *layer);
     void removeLayer(int index);
@@ -27,6 +30,7 @@ public:
     void setCurrentLayer(int index);
     void moveLayer(int fromIndex, int toIndex);
     void mergeDown();
+    void mergeAllVisible();
     void flattenImage();
     
     QImage getCompositeImage() const;

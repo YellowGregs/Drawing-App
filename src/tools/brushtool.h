@@ -9,6 +9,12 @@ class BrushTool : public Tool
     Q_OBJECT
 
 public:
+    enum StrokeStyle {
+        SoftRound,
+        Square,
+        Marker
+    };
+
     explicit BrushTool(Canvas *canvas, QObject *parent = nullptr);
     ~BrushTool();
 
@@ -19,14 +25,18 @@ public:
     
     QString getName() const override { return tr("Brush"); }
 
+    void setStrokeStyle(StrokeStyle style);
+    StrokeStyle strokeStyle() const { return m_strokeStyle; }
+
 private:
     void drawDab(const QPoint &pos, qreal pressure);
     void drawStroke(const QPoint &from, const QPoint &to, qreal pressure);
-    QImage createBrushDab(int size, qreal hardness);
+    QImage createBrushDab(int size, qreal hardness) const;
     
     QImage m_brushDab;
     QImage m_strokeBuffer;
     QImage m_beforeImage;  // For undo
+    StrokeStyle m_strokeStyle;
 };
 
 #endif // BRUSHTOOL_H

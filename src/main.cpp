@@ -1,19 +1,22 @@
 #include <QApplication>
 #include <QStyleFactory>
 #include "mainwindow.h"
+#include "thememanager.h"
 
 int main(int argc, char *argv[])
 {
     QApplication app(argc, argv);
-    
+
     app.setApplicationName("Drawing App");
     app.setApplicationVersion("1.0.0");
     app.setOrganizationName("DrawingApp");
-    
+
+    ThemeManager::instance()->setTheme(ThemeManager::DarkTheme);
+
     app.setStyle(QStyleFactory::create("Fusion"));
-    
+
     MainWindow window;
     window.show();
-    
+
     return app.exec();
 }
