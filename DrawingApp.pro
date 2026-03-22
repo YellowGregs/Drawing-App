@@ -12,6 +12,7 @@ SOURCES += \
     src/mainwindow.cpp \
     src/canvas.cpp \
     src/layer.cpp \
+    src/canvasitem.cpp \
     src/layermanager.cpp \
     src/tools/tool.cpp \
     src/tools/brushtool.cpp \
@@ -51,6 +52,7 @@ HEADERS += \
     src/mainwindow.h \
     src/canvas.h \
     src/layer.h \
+    src/canvasitem.h \
     src/layermanager.h \
     src/tools/tool.h \
     src/tools/brushtool.h \

@@ -18,8 +18,10 @@ find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS
 set(SOURCES
     src/main.cpp
     src/mainwindow.cpp
+    src/thememanager.cpp
     src/canvas.cpp
     src/layer.cpp
+    src/canvasitem.cpp
     src/layermanager.cpp
     src/tools/tool.cpp
     src/tools/brushtool.cpp
@@ -47,6 +49,7 @@ set(SOURCES
     src/dialogs/newdocumentdialog.cpp
     src/dialogs/preferencesdialog.cpp
     src/dialogs/aboutdialog.cpp
+    src/dialogs/shortcutsdialog.cpp
     src/widgets/layerwidget.cpp
     src/widgets/colorwheel.cpp
     src/widgets/simplecolorpicker.cpp
@@ -54,12 +57,15 @@ set(SOURCES
     src/widgets/tooloptionswidget.cpp
     src/widgets/colorpalette.cpp
     src/filemanager.cpp
+    src/thememanager.cpp
 )
 
 set(HEADERS
     src/mainwindow.h
+    src/thememanager.h
     src/canvas.h
     src/layer.h
+    src/canvasitem.h
     src/layermanager.h
     src/tools/tool.h
     src/tools/brushtool.h
