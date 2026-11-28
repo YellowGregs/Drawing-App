@@ -1,27 +1,45 @@
 #ifndef CANVAS_H
 #define CANVAS_H
 
-#include <QWidget>
-#include <QImage>
-#include <QPoint>
-#include <QColor>
-#include <QRect>
-#include <QVector>
 #include "canvasitem.h"
 
-class LayerManager;
-class Tool;
+#include <QColor>
+#include <QImage>
+#include <QPixmap>
+#include <QPoint>
+#include <QRect>
+#include <QVector>
+#include <QWidget>
+
 class CommandHistory;
 class FilterBase;
+class LayerManager;
+class QNativeGestureEvent;
+class QTouchEvent;
+class QVariantAnimation;
+class Tool;
+
 class Canvas : public QWidget
 {
     Q_OBJECT
 
 public:
-    explicit Canvas(QWidget *parent = nullptr);
-    ~Canvas();
+    enum SymmetryMode {
+        SymmetryOff,
+        SymmetryVertical,
+        SymmetryHorizontal,
+        SymmetryBoth
+    };
 
-    // Document operations
+    enum BackgroundMode {
+        TransparentBackground,
+        WhiteBackground,
+        BlackBackground
+    };
+
+    explicit Canvas(QWidget *parent = nullptr);
+    ~Canvas() override;
+
     void newDocument(int width, int height, const QColor &backgroundColor = Qt::white);
     bool loadDocument(const QString &filePath);
     bool saveDocument(const QString &filePath);
@@ -34,8 +52,7 @@ public:
     bool pasteImage(const QImage &image);
 
     int addTextItem(const QPoint &position, const QString &text, const QFont &font, const QColor &color, qreal opacity);
-    int addShapeItem(const QString &shapeType, const QPoint &start, const QPoint &end, const QColor &color,
-                     qreal opacity, int strokeWidth, bool filled);
+    int addShapeItem(const QString &shapeType, const QPoint &start, const QPoint &end, const QColor &color, qreal opacity, int strokeWidth, bool filled);
     bool selectItemAt(const QPoint &pos);
     void clearItemSelection();
     bool startItemInteraction(const QPoint &pos);
@@ -46,52 +63,58 @@ public:
     bool updateSelectedShape(bool filled, int strokeWidth);
     bool updateSelectedTextFont(const QFont &font);
     QString selectedText() const;
-    
-    // Layer management
-    LayerManager* getLayerManager() const { return m_layerManager; }
-    
-    // Tool management
+
+    LayerManager *getLayerManager() const { return m_layerManager; }
+
     void setCurrentTool(Tool *tool);
-    Tool* getCurrentTool() const { return m_currentTool; }
-    
-    // Command history
+    Tool *getCurrentTool() const { return m_currentTool; }
+
     void setCommandHistory(CommandHistory *history) { m_commandHistory = history; }
-    CommandHistory* getCommandHistory() const { return m_commandHistory; }
-    
-    // Color management
+    CommandHistory *getCommandHistory() const { return m_commandHistory; }
+
     void setPrimaryColor(const QColor &color) { m_primaryColor = color; }
     void setSecondaryColor(const QColor &color) { m_secondaryColor = color; }
     QColor getPrimaryColor() const { return m_primaryColor; }
     QColor getSecondaryColor() const { return m_secondaryColor; }
-    
-    // View management
+    QColor colorAt(const QPoint &canvasPoint) const;
+    void pickColor(const QPoint &canvasPoint) { pickColorAt(canvasPoint); }
+
     void zoomIn();
     void zoomOut();
     void zoomToFit();
     void zoomToActual();
-    qreal getZoomLevel() const { return m_zoomLevel; }
     void setZoomLevel(qreal zoom);
-    
-    // Grid and rulers
+    void setZoomLevelAt(qreal zoom, const QPointF &anchor);
+    qreal getZoomLevel() const { return m_zoomLevel; }
+
+    void setBackgroundMode(BackgroundMode mode);
+    BackgroundMode backgroundMode() const { return m_backgroundMode; }
+
     void setGridVisible(bool visible);
     void setRulersVisible(bool visible);
     bool isGridVisible() const { return m_showGrid; }
     bool areRulersVisible() const { return m_showRulers; }
-    
-    // Selection
+
+    void setSymmetryMode(SymmetryMode mode);
+    SymmetryMode symmetryMode() const { return m_symmetryMode; }
+    QVector<QPoint> symmetryPoints(const QPoint &point) const;
+    QPoint stabilizedPoint(const QPoint &raw);
+
+    void setTouchMode(bool enabled);
+    bool isTouchMode() const { return m_touchMode; }
+    void setBrushCursorVisible(bool visible);
+
     void clearSelection();
-    
-    // Document properties
+
     QSize getDocumentSize() const { return m_documentSize; }
     QPoint getCursorPosition() const { return m_cursorPosition; }
-    
-    // Composite image for display
     QImage getCompositeImage() const;
 
 signals:
     void modified();
     void cursorPositionChanged(const QPoint &pos);
     void zoomChanged(qreal zoom);
+    void colorPicked(const QColor &color);
 
 protected:
     void paintEvent(QPaintEvent *event) override;
@@ -101,6 +124,7 @@ protected:
     void wheelEvent(QWheelEvent *event) override;
     void resizeEvent(QResizeEvent *event) override;
     void tabletEvent(QTabletEvent *event) override;
+    bool event(QEvent *event) override;
 
 private:
     QPoint viewToCanvas(const QPoint &viewPoint) const;
@@ -109,32 +133,58 @@ private:
     void drawGrid(QPainter &painter);
     void drawRulers(QPainter &painter);
     void drawCanvasItems(QPainter &painter, bool includeSelection = true) const;
+    void drawSymmetryGuides(QPainter &painter, const QRect &canvasRect);
+    void animateView(qreal targetZoom, const QPoint &targetOffset, int duration = 180);
+    QPoint zoomTargetOffset(qreal targetZoom, const QPointF &anchor) const;
     int findItemAt(const QPointF &pos) const;
     bool shouldShowBrushCursor() const;
-    
+    bool pointInDocument(const QPoint &point) const;
+    bool handleTouchEvent(QTouchEvent *event);
+    bool handleNativeGesture(QNativeGestureEvent *event);
+    void beginTouchNavigation(const QVector<QPointF> &points);
+    void updateTouchNavigation(const QVector<QPointF> &points);
+    void finishToolStroke(const QPoint &canvasPoint);
+    void pickColorAt(const QPoint &canvasPoint);
+    void rebuildCheckerTile();
+
     LayerManager *m_layerManager;
     Tool *m_currentTool;
     CommandHistory *m_commandHistory;
-    
+
     QColor m_primaryColor;
     QColor m_secondaryColor;
-    
+
     QSize m_documentSize;
     QPoint m_viewOffset;
+    QPointF m_stabilizedPoint;
     qreal m_zoomLevel;
-    
+
     bool m_showGrid;
     bool m_showRulers;
     int m_gridSize;
-    
+
     QPoint m_cursorPosition;
     QPoint m_lastPanPoint;
     bool m_isPanning;
-    
+
     qreal m_tabletPressure;
     QPointF m_tabletTilt;
-    
+
     bool m_showBrushCursor;
+    bool m_touchMode;
+    bool m_touchActive;
+    bool m_isTouchDrawing;
+    bool m_isTouchNavigating;
+    bool m_altPicking;
+    QPoint m_touchLastCanvasPoint;
+    QPointF m_touchLastCenter;
+    qreal m_touchLastDistance;
+
+    SymmetryMode m_symmetryMode;
+    BackgroundMode m_backgroundMode;
+    QPixmap m_checkerTile;
+    QVariantAnimation *m_viewAnimation;
+
     QVector<CanvasItem> m_items;
     int m_selectedItemIndex;
     bool m_isDraggingItem;
@@ -142,4 +192,4 @@ private:
     QPointF m_lastItemPoint;
 };
 
-#endif // CANVAS_H
+#endif

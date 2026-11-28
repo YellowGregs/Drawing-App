@@ -7,6 +7,7 @@ Tool::Tool(Canvas *canvas, QObject *parent)
     , m_opacity(1.0)
     , m_hardness(0.5)
     , m_spacing(0.25)
+    , m_stabilization(0.0)
     , m_isDrawing(false)
 {
 }
@@ -61,5 +62,16 @@ void Tool::setSpacing(qreal spacing)
     }
 
     m_spacing = clampedSpacing;
+    emit propertyChanged();
+}
+
+void Tool::setStabilization(qreal stabilization)
+{
+    const qreal clamped = qBound(0.0, stabilization, 1.0);
+    if (qFuzzyCompare(m_stabilization, clamped)) {
+        return;
+    }
+
+    m_stabilization = clamped;
     emit propertyChanged();
 }

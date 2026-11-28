@@ -1,6 +1,10 @@
 #include "filltool.h"
 #include "../canvas.h"
 #include "../layermanager.h"
+#include "../commandhistory.h"
+#include "../commands/drawcommand.h"
+#include "../commandhistory.h"
+#include "../commands/drawcommand.h"
 #include "../layer.h"
 #include <QQueue>
 #include <QtMath>
@@ -17,19 +21,26 @@ void FillTool::mousePressEvent(QMouseEvent *event, const QPoint &pos, qreal pres
         Layer *currentLayer = m_canvas->getLayerManager()->getCurrentLayer();
         if (currentLayer && !currentLayer->isLocked()) {
             QImage *image = currentLayer->getImage();
-            
-            if (pos.x() >= 0 && pos.x() < image->width() &&
-                pos.y() >= 0 && pos.y() < image->height()) {
-                
-                QColor targetColor = image->pixelColor(pos);
-                QColor fillColor = m_canvas->getPrimaryColor();
-                
-                if (!colorMatch(targetColor, fillColor, 0)) {
-                    floodFill(image, pos, fillColor, targetColor);
-                    if (m_canvas) {
-                        m_canvas->update();
-                    }
+            const QImage beforeImage = image->copy();
+            const QColor fillColor = m_canvas->getPrimaryColor();
+
+            for (const QPoint &point : m_canvas->symmetryPoints(pos)) {
+                if (point.x() < 0 || point.x() >= image->width() || point.y() < 0 || point.y() >= image->height()) {
+                    continue;
                 }
+
+                const QColor targetColor = image->pixelColor(point);
+                if (!colorMatch(targetColor, fillColor, 0)) {
+                    floodFill(image, point, fillColor, targetColor);
+                }
+            }
+
+            if (m_canvas->getCommandHistory()) {
+                m_canvas->getCommandHistory()->push(new DrawCommand(currentLayer, beforeImage, image->copy()));
+            }
+
+            if (m_canvas) {
+                m_canvas->update();
             }
         }
     }

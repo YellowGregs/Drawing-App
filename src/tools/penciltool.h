@@ -3,6 +3,9 @@
 
 #include "tool.h"
 
+#include <QImage>
+
+
 class PencilTool : public Tool
 {
     Q_OBJECT
@@ -19,6 +22,9 @@ public:
 private:
     void drawPixel(const QPoint &pos);
     void drawLine(const QPoint &from, const QPoint &to);
+
+    QImage m_beforeImage;
+
 };
 
 #endif // PENCILTOOL_H

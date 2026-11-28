@@ -38,6 +38,10 @@ public:
     void setSpacing(qreal spacing);
     qreal getSpacing() const { return m_spacing; }
 
+    void setStabilization(qreal stabilization);
+    qreal getStabilization() const { return m_stabilization; }
+    virtual bool supportsStabilization() const { return false; }
+
 signals:
     void propertyChanged();
 
@@ -47,6 +51,7 @@ protected:
     qreal m_opacity;
     qreal m_hardness;
     qreal m_spacing;
+    qreal m_stabilization;
     bool m_isDrawing;
     QPoint m_lastPoint;
 };

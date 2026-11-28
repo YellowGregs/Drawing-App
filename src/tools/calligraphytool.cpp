@@ -115,6 +115,10 @@ void CalligraphyTool::drawCalligraphyStroke(const QPoint &from, const QPoint &to
     pen.setJoinStyle(Qt::RoundJoin);
     
     painter.setPen(pen);
-    painter.drawLine(from, to);
+    const QVector<QPoint> starts = m_canvas->symmetryPoints(from);
+    const QVector<QPoint> ends = m_canvas->symmetryPoints(to);
+    for (int i = 0; i < starts.size() && i < ends.size(); ++i) {
+        painter.drawLine(starts.at(i), ends.at(i));
+    }
     painter.end();
 }

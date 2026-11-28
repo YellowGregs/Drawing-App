@@ -38,16 +38,8 @@ void ToolOptionsWidget::setupUI()
     setObjectName("toolOptionsWidget");
 
     QVBoxLayout *mainLayout = new QVBoxLayout(this);
-    mainLayout->setContentsMargins(12, 12, 12, 12);
-    mainLayout->setSpacing(12);
-
-    // Title
-    QLabel *titleLabel = new QLabel(tr("Tool Options"), this);
-    QFont titleFont = titleLabel->font();
-    titleFont.setBold(true);
-    titleFont.setPointSize(11);
-    titleLabel->setFont(titleFont);
-    mainLayout->addWidget(titleLabel);
+    mainLayout->setContentsMargins(12, 10, 12, 12);
+    mainLayout->setSpacing(10);
 
     QWidget *contentWidget = new QWidget(this);
     QVBoxLayout *contentLayout = new QVBoxLayout(contentWidget);
@@ -95,7 +87,6 @@ void ToolOptionsWidget::createBrushSection()
     connect(m_sizeSpinBox, QOverload<int>::of(&QSpinBox::valueChanged),
             m_sizeSlider, &QSlider::setValue);
 
-    addSeparator();
 
     // Opacity
     QHBoxLayout *opacityLayout = new QHBoxLayout();
@@ -115,7 +106,6 @@ void ToolOptionsWidget::createBrushSection()
         onOpacityChanged(val);
     });
 
-    addSeparator();
 
     // Hardness
     QHBoxLayout *hardnessLayout = new QHBoxLayout();
@@ -135,7 +125,6 @@ void ToolOptionsWidget::createBrushSection()
         onHardnessChanged(val);
     });
 
-    addSeparator();
 
     // Spacing
     QHBoxLayout *spacingLayout = new QHBoxLayout();
@@ -155,7 +144,24 @@ void ToolOptionsWidget::createBrushSection()
         onSpacingChanged(val);
     });
 
-    addSeparator();
+    QHBoxLayout *stabilizerLayout = new QHBoxLayout();
+    stabilizerLayout->addWidget(new QLabel(tr("Stabilizer:"), this));
+    m_stabilizerLabel = new QLabel("0%", this);
+    m_stabilizerLabel->setAlignment(Qt::AlignRight);
+    stabilizerLayout->addWidget(m_stabilizerLabel);
+    layout->addLayout(stabilizerLayout);
+
+    m_stabilizerSlider = new QSlider(Qt::Horizontal, this);
+    m_stabilizerSlider->setRange(0, 100);
+    m_stabilizerSlider->setValue(0);
+    m_stabilizerSlider->setToolTip(tr("Smooths strokes; higher values trail the cursor"));
+    layout->addWidget(m_stabilizerSlider);
+
+    connect(m_stabilizerSlider, &QSlider::valueChanged, this, [this](int val) {
+        m_stabilizerLabel->setText(QString("%1%").arg(val));
+        onStabilizationChanged(val);
+    });
+
 
     QHBoxLayout *styleLayout = new QHBoxLayout();
     styleLayout->addWidget(new QLabel(tr("Stroke:"), this));
@@ -173,11 +179,10 @@ void ToolOptionsWidget::createBrushSection()
         }
     });
 
-    addSeparator();
 
     // Brush preview
     m_brushPreview = new BrushPreview(this);
-    m_brushPreview->setFixedHeight(80);
+    m_brushPreview->setFixedHeight(56);
     layout->addWidget(m_brushPreview);
 }
 
@@ -296,7 +301,7 @@ QWidget* ToolOptionsWidget::createSection(const QString &title)
     QGroupBox *section = new QGroupBox(title, this);
     section->setFlat(true);
     QVBoxLayout *layout = new QVBoxLayout(section);
-    layout->setContentsMargins(8, 12, 8, 8);
+    layout->setContentsMargins(0, 2, 0, 0);
     layout->setSpacing(8);
     return section;
 }
@@ -309,6 +314,11 @@ void ToolOptionsWidget::addSeparator()
         line->setStyleSheet("color: " + ThemeManager::instance()->borderColor().name() + ";");
         layout->addWidget(line);
     }
+}
+
+void ToolOptionsWidget::refresh()
+{
+    updateFromTool();
 }
 
 void ToolOptionsWidget::setTool(Tool *tool)
@@ -336,6 +346,7 @@ void ToolOptionsWidget::updateFromTool()
     m_opacitySlider->blockSignals(true);
     m_hardnessSlider->blockSignals(true);
     m_spacingSlider->blockSignals(true);
+    m_stabilizerSlider->blockSignals(true);
     m_brushStyleCombo->blockSignals(true);
 
     m_sizeSpinBox->setValue(m_currentTool->getSize());
@@ -343,10 +354,12 @@ void ToolOptionsWidget::updateFromTool()
     m_opacitySlider->setValue(qRound(m_currentTool->getOpacity() * 100));
     m_hardnessSlider->setValue(qRound(m_currentTool->getHardness() * 100));
     m_spacingSlider->setValue(qRound(m_currentTool->getSpacing() * 100));
+    m_stabilizerSlider->setValue(qRound(m_currentTool->getStabilization() * 100));
 
     m_opacityLabel->setText(QString("%1%").arg(qRound(m_currentTool->getOpacity() * 100)));
     m_hardnessLabel->setText(QString("%1%").arg(qRound(m_currentTool->getHardness() * 100)));
     m_spacingLabel->setText(QString("%1%").arg(qRound(m_currentTool->getSpacing() * 100)));
+    m_stabilizerLabel->setText(QString("%1%").arg(qRound(m_currentTool->getStabilization() * 100)));
 
     if (BrushTool *brushTool = qobject_cast<BrushTool*>(m_currentTool)) {
         const int styleIndex = m_brushStyleCombo->findData(brushTool->strokeStyle());
@@ -378,24 +391,37 @@ void ToolOptionsWidget::updateFromTool()
     m_opacitySlider->blockSignals(false);
     m_hardnessSlider->blockSignals(false);
     m_spacingSlider->blockSignals(false);
+    m_stabilizerSlider->blockSignals(false);
     m_brushStyleCombo->blockSignals(false);
 
-    m_brushPreview->update();
+    m_brushPreview->setSize(qMin(m_currentTool->getSize(), 46));
+    m_brushPreview->setHardness(m_currentTool->getHardness());
+    if (m_canvas) {
+        m_brushPreview->setColor(m_canvas->getPrimaryColor());
+    }
 }
 
 void ToolOptionsWidget::updateVisibility()
 {
     if (!m_currentTool) {
-        m_brushSection->setVisible(true);
+    m_brushSection->setVisible(true);
+        m_stabilizerSlider->setEnabled(false);
+        m_stabilizerLabel->setEnabled(false);
         m_shapeSection->setVisible(false);
         m_selectionSection->setVisible(false);
         m_textSection->setVisible(false);
         return;
     }
 
-    QString toolName = m_currentTool->getName();
+    const QString toolName = m_currentTool->getName();
+    const bool brushBased = toolName == tr("Brush") || toolName == tr("Pen") || toolName == tr("Pencil") ||
+                            toolName == tr("Eraser") || toolName == tr("Spray") || toolName == tr("Calligraphy");
 
-    m_brushSection->setVisible(true); // Most tools use brush settings
+    m_brushSection->setVisible(brushBased);
+
+    const bool canStabilize = m_currentTool && m_currentTool->supportsStabilization();
+    m_stabilizerSlider->setEnabled(canStabilize);
+    m_stabilizerLabel->setEnabled(canStabilize);
     m_shapeSection->setVisible(toolName == tr("Rectangle") ||
                                   toolName == tr("Ellipse") ||
                                   toolName == tr("Line") ||
@@ -432,6 +458,13 @@ void ToolOptionsWidget::onSpacingChanged(int value)
 {
     if (m_currentTool) {
         m_currentTool->setSpacing(value / 100.0);
+    }
+}
+
+void ToolOptionsWidget::onStabilizationChanged(int value)
+{
+    if (m_currentTool) {
+        m_currentTool->setStabilization(value / 100.0);
     }
 }
 

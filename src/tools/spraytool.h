@@ -19,6 +19,7 @@ public:
     void drawOverlay(QPainter &painter) override;
     
     QString getName() const override { return tr("Spray"); }
+    bool supportsStabilization() const override { return true; }
     
     void setDensity(qreal density) { m_density = qBound(0.1, density, 1.0); }
     qreal getDensity() const { return m_density; }

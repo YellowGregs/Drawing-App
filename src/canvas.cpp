@@ -1,20 +1,26 @@
 #include "canvas.h"
-#include "canvasitem.h"
-#include "layermanager.h"
-#include "layer.h"
+
+#include "commandhistory.h"
 #include "commands/drawcommand.h"
 #include "filters/filterbase.h"
+#include "layer.h"
+#include "layermanager.h"
+#include "thememanager.h"
 #include "tools/tool.h"
-#include "commandhistory.h"
-#include <QPainter>
-#include <QMouseEvent>
-#include <QWheelEvent>
-#include <QTabletEvent>
-#include <QPainterPath>
+
 #include <QImageReader>
 #include <QImageWriter>
+#include <QLineF>
+#include <QMouseEvent>
+#include <QNativeGestureEvent>
+#include <QPainter>
+#include <QVariantAnimation>
+#include <QPainterPath>
+#include <QTabletEvent>
+#include <QTouchEvent>
 #include <QTransform>
-#include <cmath>
+#include <QWheelEvent>
+#include <QtMath>
 
 Canvas::Canvas(QWidget *parent)
     : QWidget(parent)
@@ -23,7 +29,7 @@ Canvas::Canvas(QWidget *parent)
     , m_commandHistory(nullptr)
     , m_primaryColor(Qt::black)
     , m_secondaryColor(Qt::white)
-    , m_documentSize(800, 600)
+    , m_documentSize(1080, 1080)
     , m_viewOffset(0, 0)
     , m_zoomLevel(1.0)
     , m_showGrid(false)
@@ -32,6 +38,15 @@ Canvas::Canvas(QWidget *parent)
     , m_isPanning(false)
     , m_tabletPressure(1.0)
     , m_showBrushCursor(true)
+    , m_touchMode(false)
+    , m_touchActive(false)
+    , m_isTouchDrawing(false)
+    , m_isTouchNavigating(false)
+    , m_altPicking(false)
+    , m_touchLastDistance(0.0)
+    , m_symmetryMode(SymmetryOff)
+    , m_backgroundMode(TransparentBackground)
+    , m_viewAnimation(nullptr)
     , m_selectedItemIndex(-1)
     , m_isDraggingItem(false)
     , m_isResizingItem(false)
@@ -40,9 +55,12 @@ Canvas::Canvas(QWidget *parent)
     setFocusPolicy(Qt::StrongFocus);
     setAttribute(Qt::WA_StaticContents);
     setAttribute(Qt::WA_OpaquePaintEvent);
-    
+    setAttribute(Qt::WA_AcceptTouchEvents, true);
+    setCursor(Qt::CrossCursor);
+
+    rebuildCheckerTile();
+
     m_layerManager = new LayerManager(m_documentSize, this);
-    
     m_layerManager->addLayer();
 }
 
@@ -51,23 +69,32 @@ Canvas::~Canvas()
     delete m_currentTool;
 }
 
+void Canvas::rebuildCheckerTile()
+{
+    const int tileSize = 20;
+    const int half = tileSize / 2;
+    m_checkerTile = QPixmap(tileSize, tileSize);
+    m_checkerTile.fill(QColor(247, 248, 250));
+
+    QPainter painter(&m_checkerTile);
+    painter.fillRect(0, 0, half, half, QColor(224, 227, 233));
+    painter.fillRect(half, half, half, half, QColor(224, 227, 233));
+}
+
 void Canvas::newDocument(int width, int height, const QColor &backgroundColor)
 {
     m_documentSize = QSize(width, height);
     m_layerManager->reset(m_documentSize);
     m_layerManager->addLayer();
-    
+
     if (backgroundColor != Qt::transparent) {
-        QImage *layerImage = m_layerManager->getCurrentLayer()->getImage();
-        layerImage->fill(backgroundColor);
+        m_layerManager->getCurrentLayer()->getImage()->fill(backgroundColor);
     }
-    
-    m_viewOffset = QPoint(0, 0);
-    m_zoomLevel = 1.0;
+
     m_items.clear();
     m_selectedItemIndex = -1;
-    
-    updateViewport();
+    zoomToFit();
+
     update();
     emit modified();
 }
@@ -76,22 +103,20 @@ bool Canvas::loadDocument(const QString &filePath)
 {
     QImageReader reader(filePath);
     QImage image = reader.read();
-    
     if (image.isNull()) {
         return false;
     }
-    
+
     m_documentSize = image.size();
     m_layerManager->reset(m_documentSize);
-    
+
     Layer *layer = m_layerManager->addLayer();
     *layer->getImage() = image.convertToFormat(QImage::Format_ARGB32);
-    
-    m_viewOffset = QPoint(0, 0);
+
     m_items.clear();
     m_selectedItemIndex = -1;
     zoomToFit();
-    
+
     update();
     emit modified();
     return true;
@@ -99,9 +124,8 @@ bool Canvas::loadDocument(const QString &filePath)
 
 bool Canvas::saveDocument(const QString &filePath)
 {
-    QImage composite = getCompositeImage();
     QImageWriter writer(filePath);
-    return writer.write(composite);
+    return writer.write(getCompositeImage());
 }
 
 int Canvas::addTextItem(const QPoint &position, const QString &text, const QFont &font, const QColor &color, qreal opacity)
@@ -125,8 +149,7 @@ int Canvas::addTextItem(const QPoint &position, const QString &text, const QFont
     return m_selectedItemIndex;
 }
 
-int Canvas::addShapeItem(const QString &shapeType, const QPoint &start, const QPoint &end, const QColor &color,
-                         qreal opacity, int strokeWidth, bool filled)
+int Canvas::addShapeItem(const QString &shapeType, const QPoint &start, const QPoint &end, const QColor &color, qreal opacity, int strokeWidth, bool filled)
 {
     CanvasItem::Type type = CanvasItem::Rectangle;
     if (shapeType == QStringLiteral("ellipse")) {
@@ -173,6 +196,7 @@ bool Canvas::startItemInteraction(const QPoint &pos)
 
     CanvasItem &item = m_items[m_selectedItemIndex];
     const QPointF point(pos);
+
     if (item.hitHandle(point)) {
         m_isResizingItem = true;
         m_isDraggingItem = false;
@@ -198,6 +222,7 @@ void Canvas::updateItemInteraction(const QPoint &pos)
 
     CanvasItem &item = m_items[m_selectedItemIndex];
     const QPointF point(pos);
+
     if (m_isDraggingItem) {
         item.moveBy(point - m_lastItemPoint);
         m_lastItemPoint = point;
@@ -349,7 +374,6 @@ bool Canvas::rotateDocument90(bool clockwise)
     }
 
     const QSize oldSize = m_documentSize;
-
     QTransform transform;
     transform.rotate(clockwise ? 90 : -90);
 
@@ -365,9 +389,7 @@ bool Canvas::rotateDocument90(bool clockwise)
         const QPointF start = item.startPoint();
         const QPointF end = item.endPoint();
         const auto rotatePoint = [clockwise, oldSize](const QPointF &point) {
-            return clockwise
-                ? QPointF(oldSize.height() - point.y(), point.x())
-                : QPointF(point.y(), oldSize.width() - point.x());
+            return clockwise ? QPointF(oldSize.height() - point.y(), point.x()) : QPointF(point.y(), oldSize.width() - point.x());
         };
         item.setStartPoint(rotatePoint(start));
         item.setEndPoint(rotatePoint(end));
@@ -477,15 +499,13 @@ bool Canvas::pasteImage(const QImage &image)
     QImage targetImage(m_documentSize, QImage::Format_ARGB32);
     targetImage.fill(Qt::transparent);
 
-    const QPoint topLeft((m_documentSize.width() - image.width()) / 2,
-                         (m_documentSize.height() - image.height()) / 2);
+    const QPoint topLeft((m_documentSize.width() - image.width()) / 2, (m_documentSize.height() - image.height()) / 2);
 
     QPainter painter(&targetImage);
     painter.drawImage(topLeft, image);
     painter.end();
 
     *layer->getImage() = targetImage;
-
     update();
     emit modified();
     return true;
@@ -493,42 +513,136 @@ bool Canvas::pasteImage(const QImage &image)
 
 void Canvas::setCurrentTool(Tool *tool)
 {
-    if (m_currentTool) {
-        delete m_currentTool;
-    }
+    delete m_currentTool;
     m_currentTool = tool;
+
+    if (!m_currentTool) {
+        setCursor(Qt::ArrowCursor);
+        return;
+    }
+
+    const QString name = m_currentTool->getName();
+    if (name == tr("Select")) {
+        setCursor(Qt::ArrowCursor);
+    } else if (name == tr("Fill") || name == tr("Eyedropper")) {
+        setCursor(Qt::PointingHandCursor);
+    } else if (name == tr("Text")) {
+        setCursor(Qt::IBeamCursor);
+    } else {
+        setCursor(Qt::CrossCursor);
+    }
 }
 
 void Canvas::zoomIn()
 {
-    setZoomLevel(m_zoomLevel * 1.2);
+    const QPointF anchor(width() / 2.0, height() / 2.0);
+    const qreal target = qBound(0.05, m_zoomLevel * 1.25, 16.0);
+    animateView(target, zoomTargetOffset(target, anchor));
 }
 
 void Canvas::zoomOut()
 {
-    setZoomLevel(m_zoomLevel / 1.2);
+    const QPointF anchor(width() / 2.0, height() / 2.0);
+    const qreal target = qBound(0.05, m_zoomLevel / 1.25, 16.0);
+    animateView(target, zoomTargetOffset(target, anchor));
 }
 
 void Canvas::zoomToFit()
 {
-    qreal zoomX = (qreal)width() / m_documentSize.width();
-    qreal zoomY = (qreal)height() / m_documentSize.height();
-    setZoomLevel(qMin(zoomX, zoomY) * 0.9);
-    
-    QSize scaledSize = m_documentSize * m_zoomLevel;
-    m_viewOffset.setX((width() - scaledSize.width()) / 2);
-    m_viewOffset.setY((height() - scaledSize.height()) / 2);
-    update();
+    if (m_documentSize.isEmpty() || width() <= 0 || height() <= 0) {
+        return;
+    }
+
+    const qreal availableWidth = qMax(64.0, width() - 56.0);
+    const qreal availableHeight = qMax(64.0, height() - 56.0);
+    const qreal fitZoom = qBound(0.05, qMin(availableWidth / m_documentSize.width(), availableHeight / m_documentSize.height()), 8.0);
+
+    const QSize scaledSize = m_documentSize * fitZoom;
+    const QPoint fitOffset((width() - scaledSize.width()) / 2, (height() - scaledSize.height()) / 2);
+    animateView(fitZoom, fitOffset);
 }
 
 void Canvas::zoomToActual()
 {
-    setZoomLevel(1.0);
+    const QPointF anchor(width() / 2.0, height() / 2.0);
+    animateView(1.0, zoomTargetOffset(1.0, anchor));
+}
+
+QPoint Canvas::zoomTargetOffset(qreal targetZoom, const QPointF &anchor) const
+{
+    const QPointF canvasPoint((anchor.x() - m_viewOffset.x()) / m_zoomLevel, (anchor.y() - m_viewOffset.y()) / m_zoomLevel);
+    return QPoint(qRound(anchor.x() - canvasPoint.x() * targetZoom), qRound(anchor.y() - canvasPoint.y() * targetZoom));
+}
+
+void Canvas::animateView(qreal targetZoom, const QPoint &targetOffset, int duration)
+{
+    if (m_viewAnimation) {
+        m_viewAnimation->stop();
+        m_viewAnimation->deleteLater();
+        m_viewAnimation = nullptr;
+    }
+
+    const qreal startZoom = m_zoomLevel;
+    const QPoint startOffset = m_viewOffset;
+    if (qFuzzyCompare(startZoom, targetZoom) && startOffset == targetOffset) {
+        return;
+    }
+
+    auto *animation = new QVariantAnimation(this);
+    m_viewAnimation = animation;
+    animation->setStartValue(0.0);
+    animation->setEndValue(1.0);
+    animation->setDuration(duration);
+    animation->setEasingCurve(QEasingCurve::OutCubic);
+
+    connect(animation, &QVariantAnimation::valueChanged, this, [this, startZoom, targetZoom, startOffset, targetOffset](const QVariant &value) {
+        const qreal t = value.toReal();
+        m_zoomLevel = startZoom + (targetZoom - startZoom) * t;
+        m_viewOffset = QPoint(qRound(startOffset.x() + (targetOffset.x() - startOffset.x()) * t), qRound(startOffset.y() + (targetOffset.y() - startOffset.y()) * t));
+        update();
+        emit zoomChanged(m_zoomLevel);
+    });
+    connect(animation, &QAbstractAnimation::finished, this, [this, animation]() {
+        if (m_viewAnimation == animation) {
+            m_viewAnimation = nullptr;
+        }
+        animation->deleteLater();
+    });
+    animation->start();
+}
+
+void Canvas::setBackgroundMode(BackgroundMode mode)
+{
+    if (m_backgroundMode == mode) {
+        return;
+    }
+
+    m_backgroundMode = mode;
+    update();
 }
 
 void Canvas::setZoomLevel(qreal zoom)
 {
-    m_zoomLevel = qBound(0.1, zoom, 10.0);
+    setZoomLevelAt(zoom, QPointF(width() / 2.0, height() / 2.0));
+}
+
+void Canvas::setZoomLevelAt(qreal zoom, const QPointF &anchor)
+{
+    if (m_viewAnimation) {
+        m_viewAnimation->stop();
+        m_viewAnimation->deleteLater();
+        m_viewAnimation = nullptr;
+    }
+
+    const qreal clamped = qBound(0.05, zoom, 16.0);
+    if (qFuzzyCompare(clamped, m_zoomLevel)) {
+        return;
+    }
+
+    const QPointF canvasPoint((anchor.x() - m_viewOffset.x()) / m_zoomLevel, (anchor.y() - m_viewOffset.y()) / m_zoomLevel);
+    m_zoomLevel = clamped;
+    m_viewOffset = QPoint(qRound(anchor.x() - canvasPoint.x() * m_zoomLevel), qRound(anchor.y() - canvasPoint.y() * m_zoomLevel));
+
     update();
     emit zoomChanged(m_zoomLevel);
 }
@@ -542,6 +656,49 @@ void Canvas::setGridVisible(bool visible)
 void Canvas::setRulersVisible(bool visible)
 {
     m_showRulers = visible;
+    update();
+}
+
+void Canvas::setSymmetryMode(SymmetryMode mode)
+{
+    m_symmetryMode = mode;
+    update();
+}
+
+QVector<QPoint> Canvas::symmetryPoints(const QPoint &point) const
+{
+    QVector<QPoint> points;
+    points.append(point);
+    if (m_symmetryMode == SymmetryOff) {
+        return points;
+    }
+
+    const int lastX = m_documentSize.width() - 1;
+    const int lastY = m_documentSize.height() - 1;
+
+    if (m_symmetryMode == SymmetryVertical || m_symmetryMode == SymmetryBoth) {
+        points.append(QPoint(lastX - point.x(), point.y()));
+    }
+    if (m_symmetryMode == SymmetryHorizontal || m_symmetryMode == SymmetryBoth) {
+        points.append(QPoint(point.x(), lastY - point.y()));
+    }
+    if (m_symmetryMode == SymmetryBoth) {
+        points.append(QPoint(lastX - point.x(), lastY - point.y()));
+    }
+
+    return points;
+}
+
+void Canvas::setTouchMode(bool enabled)
+{
+    m_touchMode = enabled;
+    setMouseTracking(!enabled);
+    update();
+}
+
+void Canvas::setBrushCursorVisible(bool visible)
+{
+    m_showBrushCursor = visible;
     update();
 }
 
@@ -559,160 +716,214 @@ QImage Canvas::getCompositeImage() const
     return composite;
 }
 
+QColor Canvas::colorAt(const QPoint &canvasPoint) const
+{
+    const QImage composite = getCompositeImage();
+    if (!QRect(QPoint(0, 0), m_documentSize).contains(canvasPoint)) {
+        return QColor();
+    }
+    return composite.pixelColor(canvasPoint);
+}
+
 void Canvas::paintEvent(QPaintEvent *event)
 {
+    Q_UNUSED(event)
+
     QPainter painter(this);
-    
-    painter.fillRect(rect(), QColor(80, 80, 80));
-    
-    QSize scaledSize = m_documentSize * m_zoomLevel;
-    QRect canvasRect(m_viewOffset, scaledSize);
-    
-    int checkSize = 10;
-    for (int y = 0; y < scaledSize.height(); y += checkSize) {
-        for (int x = 0; x < scaledSize.width(); x += checkSize) {
-            if ((x / checkSize + y / checkSize) % 2 == 0) {
-                painter.fillRect(m_viewOffset.x() + x, m_viewOffset.y() + y, 
-                               checkSize, checkSize, QColor(200, 200, 200));
-            } else {
-                painter.fillRect(m_viewOffset.x() + x, m_viewOffset.y() + y, 
-                               checkSize, checkSize, Qt::white);
-            }
-        }
+    painter.fillRect(rect(), ThemeManager::instance()->canvasBackdrop());
+
+    const QSize scaledSize = m_documentSize * m_zoomLevel;
+    const QRect canvasRect(m_viewOffset, scaledSize);
+
+    painter.setPen(Qt::NoPen);
+    for (int i = 9; i >= 1; --i) {
+        painter.fillRect(canvasRect.adjusted(-i, -i + 6, i, i + 6), QColor(0, 0, 0, 6));
     }
-    
-    QImage composite = getCompositeImage();
-    QImage scaled = composite.scaled(scaledSize, Qt::KeepAspectRatio, Qt::SmoothTransformation);
-    painter.drawImage(m_viewOffset, scaled);
-    
+
+    if (m_backgroundMode == WhiteBackground) {
+        painter.fillRect(canvasRect, QColor(252, 252, 250));
+    } else if (m_backgroundMode == BlackBackground) {
+        painter.fillRect(canvasRect, QColor(15, 16, 18));
+    } else {
+        painter.fillRect(canvasRect, QBrush(m_checkerTile));
+    }
+
+    painter.save();
+    painter.setClipRect(canvasRect);
+    painter.setRenderHint(QPainter::SmoothPixmapTransform, m_zoomLevel < 4.0);
+    painter.drawImage(canvasRect, getCompositeImage());
+    painter.restore();
+
     if (m_showGrid) {
         drawGrid(painter);
     }
-    
+
+    painter.save();
+    painter.setClipRect(canvasRect);
+    painter.setRenderHint(QPainter::SmoothPixmapTransform, m_zoomLevel < 4.0);
+    painter.translate(m_viewOffset);
+    painter.scale(m_zoomLevel, m_zoomLevel);
+    drawCanvasItems(painter, true);
+    if (m_currentTool) {
+        m_currentTool->drawOverlay(painter);
+    }
+    painter.restore();
+
+    if (m_symmetryMode != SymmetryOff) {
+        drawSymmetryGuides(painter, canvasRect);
+    }
+
     if (m_showRulers) {
         drawRulers(painter);
     }
-    
-    painter.setPen(QPen(Qt::black, 1));
+
+    painter.setPen(QPen(ThemeManager::instance()->borderColor(), 1));
+    painter.setBrush(Qt::NoBrush);
     painter.drawRect(canvasRect.adjusted(0, 0, -1, -1));
-    
-    if (m_currentTool) {
-        painter.save();
-        painter.translate(m_viewOffset);
-        painter.scale(m_zoomLevel, m_zoomLevel);
-        drawCanvasItems(painter, true);
-        m_currentTool->drawOverlay(painter);
-        painter.restore();
-    } else {
-        painter.save();
-        painter.translate(m_viewOffset);
-        painter.scale(m_zoomLevel, m_zoomLevel);
-        drawCanvasItems(painter, true);
-        painter.restore();
-    }
-    
-    if (m_showBrushCursor && shouldShowBrushCursor() && rect().contains(mapFromGlobal(QCursor::pos()))) {
-        QPoint cursorPos = mapFromGlobal(QCursor::pos());
-        int brushSize = m_currentTool->getSize() * m_zoomLevel;
-        
-        painter.save();
-        painter.setPen(QPen(Qt::white, 1));
-        painter.drawEllipse(cursorPos, brushSize / 2, brushSize / 2);
-        painter.setPen(QPen(Qt::black, 1, Qt::DashLine));
-        painter.drawEllipse(cursorPos, brushSize / 2, brushSize / 2);
-        painter.restore();
+
+    if (m_showBrushCursor && !m_touchMode && m_currentTool && shouldShowBrushCursor() && rect().contains(mapFromGlobal(QCursor::pos()))) {
+        const QPoint cursorPos = mapFromGlobal(QCursor::pos());
+        const qreal brushSize = qMax(1.0, m_currentTool->getSize() * m_zoomLevel);
+        painter.setRenderHint(QPainter::Antialiasing, true);
+        painter.setBrush(Qt::NoBrush);
+        painter.setPen(QPen(QColor(255, 255, 255, 200), 1));
+        painter.drawEllipse(cursorPos, brushSize / 2.0, brushSize / 2.0);
+        painter.setPen(QPen(QColor(0, 0, 0, 170), 1, Qt::DashLine));
+        painter.drawEllipse(cursorPos, brushSize / 2.0, brushSize / 2.0);
     }
 }
 
 void Canvas::mousePressEvent(QMouseEvent *event)
 {
-    // Space + Left mouse button for panning
-    if (event->modifiers() & Qt::ShiftModifier || event->button() == Qt::MiddleButton) {
+    if (m_touchActive) {
+        event->ignore();
+        return;
+    }
+
+    m_tabletPressure = 1.0;
+
+    if (event->button() == Qt::MiddleButton || (event->button() == Qt::LeftButton && (event->modifiers() & Qt::ShiftModifier))) {
         m_isPanning = true;
         m_lastPanPoint = event->pos();
         setCursor(Qt::ClosedHandCursor);
         return;
     }
-    
-    QPoint canvasPos = viewToCanvas(event->pos());
-    m_cursorPosition = canvasPos;
 
-    const bool selectionInteraction = m_currentTool && m_currentTool->getName() == tr("Select");
-    if (selectionInteraction && (event->button() == Qt::LeftButton) && startItemInteraction(canvasPos)) {
+    const QPoint canvasPos = viewToCanvas(event->pos());
+    m_cursorPosition = canvasPos;
+    m_stabilizedPoint = QPointF(canvasPos);
+
+    if (event->button() == Qt::LeftButton && (event->modifiers() & Qt::AltModifier)) {
+        m_altPicking = true;
+        pickColorAt(canvasPos);
+        return;
+    }
+
+    if (!pointInDocument(canvasPos)) {
+        return;
+    }
+
+    if (m_currentTool && m_currentTool->getName() == tr("Select") && startItemInteraction(canvasPos)) {
         update();
         return;
     }
-    
-    if (m_currentTool && canvasPos.x() >= 0 && canvasPos.y() >= 0 &&
-        canvasPos.x() < m_documentSize.width() && canvasPos.y() < m_documentSize.height()) {
+
+    if (m_currentTool) {
         m_currentTool->mousePressEvent(event, canvasPos, m_tabletPressure);
         emit modified();
     }
-    
+
     update();
 }
 
 void Canvas::mouseMoveEvent(QMouseEvent *event)
 {
+    if (m_touchActive) {
+        event->ignore();
+        return;
+    }
+
     if (m_isPanning) {
-        QPoint delta = event->pos() - m_lastPanPoint;
+        const QPoint delta = event->pos() - m_lastPanPoint;
         m_viewOffset += delta;
         m_lastPanPoint = event->pos();
         update();
         return;
     }
-    
-    QPoint canvasPos = viewToCanvas(event->pos());
+
+    const QPoint canvasPos = viewToCanvas(event->pos());
     m_cursorPosition = canvasPos;
     emit cursorPositionChanged(canvasPos);
 
-    const bool selectionInteraction = m_currentTool && m_currentTool->getName() == tr("Select");
-    if (selectionInteraction && (m_isDraggingItem || m_isResizingItem)) {
+    if (m_altPicking) {
+        pickColorAt(canvasPos);
+        return;
+    }
+
+    if (m_currentTool && m_currentTool->getName() == tr("Select") && (m_isDraggingItem || m_isResizingItem)) {
         updateItemInteraction(canvasPos);
         return;
     }
-    
-    if (m_currentTool && canvasPos.x() >= 0 && canvasPos.y() >= 0 &&
-        canvasPos.x() < m_documentSize.width() && canvasPos.y() < m_documentSize.height()) {
-        m_currentTool->mouseMoveEvent(event, canvasPos, m_tabletPressure);
+
+    const QPoint drawPos = stabilizedPoint(canvasPos);
+    if (m_currentTool && pointInDocument(drawPos)) {
+        m_currentTool->mouseMoveEvent(event, drawPos, m_tabletPressure);
     }
-    
+
     update();
 }
 
 void Canvas::mouseReleaseEvent(QMouseEvent *event)
 {
-    if (m_isPanning) {
-        m_isPanning = false;
-        setCursor(Qt::ArrowCursor);
+    if (m_touchActive) {
+        event->ignore();
         return;
     }
-    
-    QPoint canvasPos = viewToCanvas(event->pos());
 
-    const bool selectionInteraction = m_currentTool && m_currentTool->getName() == tr("Select");
-    if (selectionInteraction && (m_isDraggingItem || m_isResizingItem)) {
+    if (m_isPanning) {
+        m_isPanning = false;
+        setCursor(Qt::CrossCursor);
+        return;
+    }
+
+    const QPoint canvasPos = viewToCanvas(event->pos());
+
+    if (m_altPicking) {
+        m_altPicking = false;
+        return;
+    }
+
+    if (m_currentTool && m_currentTool->getName() == tr("Select") && (m_isDraggingItem || m_isResizingItem)) {
         updateItemInteraction(canvasPos);
         finishItemInteraction();
         return;
     }
-    
+
     if (m_currentTool) {
         m_currentTool->mouseReleaseEvent(event, canvasPos, m_tabletPressure);
     }
-    
+
     update();
 }
 
 void Canvas::wheelEvent(QWheelEvent *event)
 {
     if (event->modifiers() & Qt::ControlModifier) {
-        qreal factor = 1.0 + event->angleDelta().y() / 1200.0;
-        setZoomLevel(m_zoomLevel * factor);
+        const qreal factor = 1.0 + event->angleDelta().y() / 600.0;
+        setZoomLevelAt(m_zoomLevel * factor, event->position());
         event->accept();
-    } else {
-        event->ignore();
+        return;
     }
+
+    if (event->modifiers() & Qt::ShiftModifier) {
+        m_viewOffset.rx() += event->angleDelta().y() / 2;
+    } else {
+        m_viewOffset.ry() += event->angleDelta().y() / 2;
+        m_viewOffset.rx() += event->angleDelta().x() / 2;
+    }
+
+    update();
+    event->accept();
 }
 
 void Canvas::resizeEvent(QResizeEvent *event)
@@ -727,57 +938,241 @@ void Canvas::tabletEvent(QTabletEvent *event)
     m_tabletTilt = QPointF(event->xTilt(), event->yTilt());
 
     const QPointF localPos = event->position();
-    QPoint canvasPos = viewToCanvas(localPos.toPoint());
+    const QPoint canvasPos = viewToCanvas(localPos.toPoint());
     m_cursorPosition = canvasPos;
-    
-    if (m_currentTool && canvasPos.x() >= 0 && canvasPos.y() >= 0 &&
-        canvasPos.x() < m_documentSize.width() && canvasPos.y() < m_documentSize.height()) {
 
+    if (m_currentTool && pointInDocument(canvasPos)) {
+        const QPoint drawPos = event->type() == QEvent::TabletMove ? stabilizedPoint(canvasPos) : canvasPos;
         QMouseEvent mouseEvent(
             event->type() == QEvent::TabletPress ? QEvent::MouseButtonPress :
-            event->type() == QEvent::TabletRelease ? QEvent::MouseButtonRelease :
-            QEvent::MouseMove,
+            event->type() == QEvent::TabletRelease ? QEvent::MouseButtonRelease : QEvent::MouseMove,
             localPos,
             event->globalPosition(),
             Qt::LeftButton,
             Qt::LeftButton,
-            event->modifiers(),
-            event->pointingDevice()
+            event->modifiers()
         );
 
         if (event->type() == QEvent::TabletPress) {
+            m_stabilizedPoint = QPointF(canvasPos);
             m_currentTool->mousePressEvent(&mouseEvent, canvasPos, m_tabletPressure);
         } else if (event->type() == QEvent::TabletMove) {
-            m_currentTool->mouseMoveEvent(&mouseEvent, canvasPos, m_tabletPressure);
+            m_currentTool->mouseMoveEvent(&mouseEvent, drawPos, m_tabletPressure);
         } else if (event->type() == QEvent::TabletRelease) {
             m_currentTool->mouseReleaseEvent(&mouseEvent, canvasPos, m_tabletPressure);
         }
     }
-    
+
     update();
     event->accept();
 }
 
+bool Canvas::event(QEvent *event)
+{
+    switch (event->type()) {
+    case QEvent::TouchBegin:
+    case QEvent::TouchUpdate:
+    case QEvent::TouchEnd:
+        return handleTouchEvent(static_cast<QTouchEvent *>(event));
+    case QEvent::NativeGesture:
+        return handleNativeGesture(static_cast<QNativeGestureEvent *>(event));
+    default:
+        return QWidget::event(event);
+    }
+}
+
+bool Canvas::handleTouchEvent(QTouchEvent *event)
+{
+    QVector<QPointF> activePoints;
+    for (const QTouchEvent::TouchPoint &point : event->points()) {
+        if (point.state() != Qt::TouchPointReleased) {
+            activePoints.append(point.position());
+        }
+    }
+
+    const bool isBegin = event->type() == QEvent::TouchBegin;
+    const bool isEnd = event->type() == QEvent::TouchEnd;
+
+    if (isBegin) {
+        m_touchActive = true;
+        m_altPicking = false;
+    }
+
+    if (isEnd) {
+        if (m_isTouchDrawing) {
+            m_isTouchDrawing = false;
+            if (m_currentTool) {
+                const QPointF localPos(activePoints.isEmpty() ? QPointF(m_cursorPosition) : activePoints.first());
+                QMouseEvent releaseEvent(QEvent::MouseButtonRelease, localPos, mapToGlobal(localPos.toPoint()), Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+                m_currentTool->mouseReleaseEvent(&releaseEvent, viewToCanvas(localPos.toPoint()), 1.0);
+            }
+        }
+
+        if (activePoints.size() < 2) {
+            m_isTouchNavigating = false;
+        }
+        if (activePoints.isEmpty()) {
+            m_touchActive = false;
+        }
+
+        update();
+        return true;
+    }
+
+    if (activePoints.size() >= 2) {
+        if (m_isTouchDrawing) {
+            finishToolStroke(m_touchLastCanvasPoint);
+        }
+
+        if (!m_isTouchNavigating) {
+            beginTouchNavigation(activePoints);
+        } else {
+            updateTouchNavigation(activePoints);
+        }
+        return true;
+    }
+
+    if (activePoints.isEmpty()) {
+        return true;
+    }
+
+    const QPointF localPos = activePoints.first();
+    const QPoint canvasPos = viewToCanvas(localPos.toPoint());
+
+    if (!m_isTouchDrawing && !m_isTouchNavigating) {
+        if (!pointInDocument(canvasPos) || !m_currentTool) {
+            return true;
+        }
+
+        m_isTouchDrawing = true;
+        m_touchLastCanvasPoint = canvasPos;
+        m_cursorPosition = canvasPos;
+        m_stabilizedPoint = QPointF(canvasPos);
+
+        QMouseEvent pressEvent(QEvent::MouseButtonPress, localPos, mapToGlobal(localPos.toPoint()), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+        m_currentTool->mousePressEvent(&pressEvent, canvasPos, 1.0);
+        emit modified();
+        update();
+        return true;
+    }
+
+    if (m_isTouchDrawing) {
+        const QPoint drawPos = stabilizedPoint(canvasPos);
+        m_touchLastCanvasPoint = drawPos;
+        m_cursorPosition = canvasPos;
+
+        QMouseEvent moveEvent(QEvent::MouseMove, localPos, mapToGlobal(localPos.toPoint()), Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+        m_currentTool->mouseMoveEvent(&moveEvent, drawPos, 1.0);
+        emit cursorPositionChanged(canvasPos);
+        update();
+    }
+
+    return true;
+}
+
+bool Canvas::handleNativeGesture(QNativeGestureEvent *event)
+{
+    if (event->gestureType() == Qt::ZoomNativeGesture) {
+        setZoomLevelAt(m_zoomLevel * (1.0 + event->value()), event->position());
+        return true;
+    }
+
+    return QWidget::event(event);
+}
+
+void Canvas::beginTouchNavigation(const QVector<QPointF> &points)
+{
+    m_isTouchNavigating = true;
+    m_isTouchDrawing = false;
+    m_touchLastCenter = (points.at(0) + points.at(1)) / 2.0;
+    m_touchLastDistance = QLineF(points.at(0), points.at(1)).length();
+}
+
+void Canvas::updateTouchNavigation(const QVector<QPointF> &points)
+{
+    const QPointF center = (points.at(0) + points.at(1)) / 2.0;
+    const qreal distance = QLineF(points.at(0), points.at(1)).length();
+    const QPointF delta = center - m_touchLastCenter;
+
+    m_viewOffset += delta.toPoint();
+
+    if (m_touchLastDistance > 1.0 && distance > 1.0) {
+        setZoomLevelAt(m_zoomLevel * (distance / m_touchLastDistance), center);
+    }
+
+    m_touchLastCenter = center;
+    m_touchLastDistance = distance;
+    update();
+}
+
+void Canvas::finishToolStroke(const QPoint &canvasPoint)
+{
+    if (!m_isTouchDrawing) {
+        return;
+    }
+
+    m_isTouchDrawing = false;
+    if (m_currentTool) {
+        const QPoint localPos = canvasToView(canvasPoint);
+        QMouseEvent releaseEvent(QEvent::MouseButtonRelease, QPointF(localPos), QPointF(mapToGlobal(localPos)), Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+        m_currentTool->mouseReleaseEvent(&releaseEvent, canvasPoint, 1.0);
+    }
+    update();
+}
+
+void Canvas::pickColorAt(const QPoint &canvasPoint)
+{
+    const QColor color = colorAt(canvasPoint);
+    if (!color.isValid()) {
+        return;
+    }
+
+    m_primaryColor = color;
+    emit colorPicked(color);
+}
+
+QPoint Canvas::stabilizedPoint(const QPoint &raw)
+{
+    if (!m_currentTool || !m_currentTool->supportsStabilization()) {
+        m_stabilizedPoint = QPointF(raw);
+        return raw;
+    }
+
+    const qreal amount = m_currentTool->getStabilization();
+    if (amount < 0.01) {
+        m_stabilizedPoint = QPointF(raw);
+        return raw;
+    }
+
+    const qreal factor = qBound(0.06, 1.0 - amount * 0.85, 1.0);
+    QPointF next = m_stabilizedPoint + (QPointF(raw) - m_stabilizedPoint) * factor;
+
+    const QPointF delta = QPointF(raw) - next;
+    const qreal distance = qSqrt(delta.x() * delta.x() + delta.y() * delta.y());
+    if (distance > 24.0) {
+        next = QPointF(raw) - delta * (24.0 / distance);
+    }
+
+    m_stabilizedPoint = next;
+    return next.toPoint();
+}
+
 QPoint Canvas::viewToCanvas(const QPoint &viewPoint) const
 {
-    QPoint canvasPoint = viewPoint - m_viewOffset;
-    canvasPoint.setX(canvasPoint.x() / m_zoomLevel);
-    canvasPoint.setY(canvasPoint.y() / m_zoomLevel);
-    return canvasPoint;
+    const qreal x = (viewPoint.x() - m_viewOffset.x()) / m_zoomLevel;
+    const qreal y = (viewPoint.y() - m_viewOffset.y()) / m_zoomLevel;
+    return QPoint(qFloor(x), qFloor(y));
 }
 
 QPoint Canvas::canvasToView(const QPoint &canvasPoint) const
 {
-    QPoint viewPoint = canvasPoint * m_zoomLevel;
-    viewPoint += m_viewOffset;
-    return viewPoint;
+    return QPoint(qRound(canvasPoint.x() * m_zoomLevel) + m_viewOffset.x(), qRound(canvasPoint.y() * m_zoomLevel) + m_viewOffset.y());
 }
 
 void Canvas::updateViewport()
 {
-    if (m_documentSize.width() * m_zoomLevel < width() &&
-        m_documentSize.height() * m_zoomLevel < height()) {
-        QSize scaledSize = m_documentSize * m_zoomLevel;
+    const QSize scaledSize = m_documentSize * m_zoomLevel;
+    if (scaledSize.width() < width() && scaledSize.height() < height()) {
         m_viewOffset.setX((width() - scaledSize.width()) / 2);
         m_viewOffset.setY((height() - scaledSize.height()) / 2);
     }
@@ -785,69 +1180,81 @@ void Canvas::updateViewport()
 
 void Canvas::drawGrid(QPainter &painter)
 {
+    const QSize scaledSize = m_documentSize * m_zoomLevel;
+    const int scaledGrid = qRound(m_gridSize * m_zoomLevel);
+    if (scaledGrid < 4) {
+        return;
+    }
+
+    const QRect canvasRect(m_viewOffset, scaledSize);
     painter.save();
-    painter.setPen(QPen(QColor(150, 150, 150, 100), 1));
-    
-    QSize scaledSize = m_documentSize * m_zoomLevel;
-    int scaledGridSize = qMax(1, qRound(m_gridSize * m_zoomLevel));
-    
-    // Vertical lines
-    for (int x = 0; x < scaledSize.width(); x += scaledGridSize) {
-        painter.drawLine(m_viewOffset.x() + x, m_viewOffset.y(),
-                        m_viewOffset.x() + x, m_viewOffset.y() + scaledSize.height());
+    painter.setClipRect(canvasRect);
+    painter.setPen(QPen(QColor(120, 130, 150, 90), 1));
+
+    for (int x = 0; x < scaledSize.width(); x += scaledGrid) {
+        painter.drawLine(m_viewOffset.x() + x, canvasRect.top(), m_viewOffset.x() + x, canvasRect.bottom());
     }
-    
-    // Horizontal lines
-    for (int y = 0; y < scaledSize.height(); y += scaledGridSize) {
-        painter.drawLine(m_viewOffset.x(), m_viewOffset.y() + y,
-                        m_viewOffset.x() + scaledSize.width(), m_viewOffset.y() + y);
+    for (int y = 0; y < scaledSize.height(); y += scaledGrid) {
+        painter.drawLine(canvasRect.left(), m_viewOffset.y() + y, canvasRect.right(), m_viewOffset.y() + y);
     }
-    
+
     painter.restore();
 }
 
 void Canvas::drawRulers(QPainter &painter)
 {
-    painter.save();
     const int rulerSize = 24;
-    const QColor rulerColor(240, 240, 240);
-    const QColor lineColor(90, 90, 90);
-    const int majorTick = 100;
-    const int minorTick = 25;
+    const QColor rulerColor = ThemeManager::instance()->surfaceColor();
+    const QColor lineColor = ThemeManager::instance()->textSecondaryColor();
 
+    painter.save();
     painter.fillRect(0, 0, width(), rulerSize, rulerColor);
     painter.fillRect(0, 0, rulerSize, height(), rulerColor);
-    painter.fillRect(0, 0, rulerSize, rulerSize, QColor(225, 225, 225));
     painter.setPen(lineColor);
 
-    for (int x = 0; x <= m_documentSize.width(); x += minorTick) {
-        const QPoint viewPoint = canvasToView(QPoint(x, 0));
-        const int viewX = viewPoint.x();
+    for (int x = 0; x <= m_documentSize.width(); x += 25) {
+        const int viewX = canvasToView(QPoint(x, 0)).x();
         if (viewX < rulerSize || viewX > width()) {
             continue;
         }
-
-        const bool major = (x % majorTick) == 0;
-        const int tickBottom = major ? rulerSize : rulerSize - 8;
-        painter.drawLine(viewX, tickBottom, viewX, rulerSize);
+        const bool major = (x % 100) == 0;
+        painter.drawLine(viewX, major ? rulerSize : rulerSize - 8, viewX, rulerSize);
         if (major) {
             painter.drawText(viewX + 2, 14, QString::number(x));
         }
     }
 
-    for (int y = 0; y <= m_documentSize.height(); y += minorTick) {
-        const QPoint viewPoint = canvasToView(QPoint(0, y));
-        const int viewY = viewPoint.y();
+    for (int y = 0; y <= m_documentSize.height(); y += 25) {
+        const int viewY = canvasToView(QPoint(0, y)).y();
         if (viewY < rulerSize || viewY > height()) {
             continue;
         }
-
-        const bool major = (y % majorTick) == 0;
-        const int tickRight = major ? rulerSize : rulerSize - 8;
-        painter.drawLine(tickRight, viewY, rulerSize, viewY);
+        const bool major = (y % 100) == 0;
+        painter.drawLine(major ? rulerSize : rulerSize - 8, viewY, rulerSize, viewY);
         if (major && y > 0) {
             painter.drawText(2, viewY - 2, QString::number(y));
         }
+    }
+
+    painter.restore();
+}
+
+void Canvas::drawSymmetryGuides(QPainter &painter, const QRect &canvasRect)
+{
+    painter.save();
+    painter.setClipRect(canvasRect);
+    QPen pen(ThemeManager::instance()->accentColor(), 1.4, Qt::DashLine);
+    pen.setDashPattern({4, 4});
+    painter.setPen(pen);
+
+    if (m_symmetryMode == SymmetryVertical || m_symmetryMode == SymmetryBoth) {
+        const int x = canvasRect.left() + qRound(canvasRect.width() / 2.0);
+        painter.drawLine(x, canvasRect.top(), x, canvasRect.bottom());
+    }
+
+    if (m_symmetryMode == SymmetryHorizontal || m_symmetryMode == SymmetryBoth) {
+        const int y = canvasRect.top() + qRound(canvasRect.height() / 2.0);
+        painter.drawLine(canvasRect.left(), y, canvasRect.right(), y);
     }
 
     painter.restore();
@@ -867,8 +1274,12 @@ int Canvas::findItemAt(const QPointF &pos) const
             return i;
         }
     }
-
     return -1;
+}
+
+bool Canvas::pointInDocument(const QPoint &point) const
+{
+    return point.x() >= 0 && point.y() >= 0 && point.x() < m_documentSize.width() && point.y() < m_documentSize.height();
 }
 
 bool Canvas::shouldShowBrushCursor() const
@@ -878,10 +1289,6 @@ bool Canvas::shouldShowBrushCursor() const
     }
 
     const QString toolName = m_currentTool->getName();
-    return toolName == tr("Brush")
-        || toolName == tr("Pen")
-        || toolName == tr("Pencil")
-        || toolName == tr("Eraser")
-        || toolName == tr("Spray")
-        || toolName == tr("Calligraphy");
+    return toolName == tr("Brush") || toolName == tr("Pen") || toolName == tr("Pencil") ||
+           toolName == tr("Eraser") || toolName == tr("Spray") || toolName == tr("Calligraphy");
 }

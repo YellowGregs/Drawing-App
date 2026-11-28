@@ -25,6 +25,7 @@ public:
 
     void setCanvas(Canvas *canvas) { m_canvas = canvas; }
     void setTool(Tool *tool);
+    void refresh();
 
 private slots:
     // Brush properties
@@ -32,6 +33,7 @@ private slots:
     void onOpacityChanged(int value);
     void onHardnessChanged(int value);
     void onSpacingChanged(int value);
+    void onStabilizationChanged(int value);
 
     // Shape properties
     void onFillToggled(bool checked);
@@ -72,6 +74,8 @@ private:
     QLabel *m_hardnessLabel;
     QSlider *m_spacingSlider;
     QLabel *m_spacingLabel;
+    QSlider *m_stabilizerSlider;
+    QLabel *m_stabilizerLabel;
     QComboBox *m_brushStyleCombo;
     BrushPreview *m_brushPreview;
 

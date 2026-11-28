@@ -18,6 +18,7 @@ public:
     void drawOverlay(QPainter &painter) override;
     
     QString getName() const override { return tr("Calligraphy"); }
+    bool supportsStabilization() const override { return true; }
     
     void setAngle(qreal angle) { m_angle = angle; }
     qreal getAngle() const { return m_angle; }

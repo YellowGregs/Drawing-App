@@ -1,14 +1,11 @@
 #ifndef SIMPLECOLORPICKER_H
 #define SIMPLECOLORPICKER_H
 
-#include <QWidget>
 #include <QColor>
-#include <QFrame>
+#include <QWidget>
 
 class QSlider;
 class QSpinBox;
-class QPushButton;
-class QLabel;
 
 class SimpleColorPicker : public QWidget
 {
@@ -16,31 +13,25 @@ class SimpleColorPicker : public QWidget
 
 public:
     explicit SimpleColorPicker(QWidget *parent = nullptr);
-    
-    QColor getColor() const { return current_color; }
+
+    QColor getColor() const { return m_color; }
     void setColor(const QColor &color);
 
 signals:
     void colorChanged(const QColor &color);
 
 private slots:
-    void onRedChanged(int value);
-    void onGreenChanged(int value);
-    void onBlueChanged(int value);
-    void onChooseColorClicked();
-    void updateColorDisplay();
+    void onChannelChanged();
 
 private:
-    QColor current_color;
-    
-    QLabel *color_preview;
-    QSlider *red_slider;
-    QSlider *green_slider;
-    QSlider *blue_slider;
-    QSpinBox *red_spin;
-    QSpinBox *green_spin;
-    QSpinBox *blue_spin;
-    QPushButton *choose_button;
+    QColor m_color;
+    QSlider *m_redSlider;
+    QSlider *m_greenSlider;
+    QSlider *m_blueSlider;
+    QSpinBox *m_redSpin;
+    QSpinBox *m_greenSpin;
+    QSpinBox *m_blueSpin;
+    bool m_updating = false;
 };
 
-#endif // SIMPLECOLORPICKER_H
+#endif

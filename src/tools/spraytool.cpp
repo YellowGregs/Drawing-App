@@ -116,12 +116,14 @@ void SprayTool::spraySinglePoint(const QPoint &pos, qreal pressure)
     
     QRandomGenerator *rng = QRandomGenerator::global();
     
-    for (int i = 0; i < particleCount; ++i) {
-        qreal angle = rng->bounded(360.0) * M_PI / 180.0;
-        qreal distance = rng->bounded(radius);
-        int x = pos.x() + distance * qCos(angle);
-        int y = pos.y() + distance * qSin(angle);
-        painter.drawEllipse(QPoint(x, y), 1, 1);
+    for (const QPoint &center : m_canvas->symmetryPoints(pos)) {
+        for (int i = 0; i < particleCount; ++i) {
+            const qreal angle = rng->bounded(360.0) * M_PI / 180.0;
+            const qreal distance = rng->bounded(radius);
+            const int x = center.x() + distance * qCos(angle);
+            const int y = center.y() + distance * qSin(angle);
+            painter.drawEllipse(QPoint(x, y), 1, 1);
+        }
     }
     
     painter.end();

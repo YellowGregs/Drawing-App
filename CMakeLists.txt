@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(DrawingApp VERSION 1.0.0 LANGUAGES CXX)
+project(DrawingApp VERSION 1.1.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -8,12 +8,7 @@ set(CMAKE_AUTORCC ON)
 set(CMAKE_AUTOUIC ON)
 
 find_package(QT NAMES Qt6 Qt5 REQUIRED COMPONENTS Core)
-find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS 
-    Core 
-    Gui 
-    Widgets
-    PrintSupport
-)
+find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Core Gui Widgets PrintSupport Svg)
 
 set(SOURCES
     src/main.cpp
@@ -23,6 +18,7 @@ set(SOURCES
     src/layer.cpp
     src/canvasitem.cpp
     src/layermanager.cpp
+    src/icons/iconlibrary.cpp
     src/tools/tool.cpp
     src/tools/brushtool.cpp
     src/tools/pentool.cpp
@@ -37,6 +33,7 @@ set(SOURCES
     src/tools/filltool.cpp
     src/tools/spraytool.cpp
     src/tools/calligraphytool.cpp
+    src/tools/eyedroppertool.cpp
     src/colorpicker.cpp
     src/brushengine.cpp
     src/commandhistory.cpp
@@ -47,17 +44,21 @@ set(SOURCES
     src/filters/sharpenfilter.cpp
     src/filters/coloradjustfilter.cpp
     src/dialogs/newdocumentdialog.cpp
+    src/dialogs/canvassizedialog.cpp
     src/dialogs/preferencesdialog.cpp
     src/dialogs/aboutdialog.cpp
     src/dialogs/shortcutsdialog.cpp
     src/widgets/layerwidget.cpp
     src/widgets/colorwheel.cpp
     src/widgets/simplecolorpicker.cpp
+    src/widgets/brandmark.cpp
+    src/widgets/canvaspanel.cpp
+    src/widgets/titlebar.cpp
     src/widgets/brushpreview.cpp
     src/widgets/tooloptionswidget.cpp
     src/widgets/colorpalette.cpp
+    src/widgets/toolpalette.cpp
     src/filemanager.cpp
-    src/thememanager.cpp
 )
 
 set(HEADERS
@@ -67,6 +68,7 @@ set(HEADERS
     src/layer.h
     src/canvasitem.h
     src/layermanager.h
+    src/icons/iconlibrary.h
     src/tools/tool.h
     src/tools/brushtool.h
     src/tools/pentool.h
@@ -81,6 +83,7 @@ set(HEADERS
     src/tools/filltool.h
     src/tools/spraytool.h
     src/tools/calligraphytool.h
+    src/tools/eyedroppertool.h
     src/colorpicker.h
     src/brushengine.h
     src/commandhistory.h
@@ -91,14 +94,19 @@ set(HEADERS
     src/filters/sharpenfilter.h
     src/filters/coloradjustfilter.h
     src/dialogs/newdocumentdialog.h
+    src/dialogs/canvassizedialog.h
     src/dialogs/preferencesdialog.h
     src/dialogs/aboutdialog.h
     src/widgets/layerwidget.h
     src/widgets/colorwheel.h
     src/widgets/simplecolorpicker.h
+    src/widgets/brandmark.h
+    src/widgets/canvaspanel.h
+    src/widgets/titlebar.h
     src/widgets/brushpreview.h
     src/widgets/tooloptionswidget.h
     src/widgets/colorpalette.h
+    src/widgets/toolpalette.h
     src/filemanager.h
 )
 
@@ -117,6 +125,7 @@ target_link_libraries(${PROJECT_NAME} PRIVATE
     Qt${QT_VERSION_MAJOR}::Gui
     Qt${QT_VERSION_MAJOR}::Widgets
     Qt${QT_VERSION_MAJOR}::PrintSupport
+    Qt${QT_VERSION_MAJOR}::Svg
 )
 
 target_include_directories(${PROJECT_NAME} PRIVATE

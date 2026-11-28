@@ -1,4 +1,6 @@
 #include "colorpalette.h"
+#include "../thememanager.h"
+#include <QCursor>
 #include <QGridLayout>
 #include <QPushButton>
 #include <QVBoxLayout>
@@ -8,16 +10,12 @@ ColorPalette::ColorPalette(QWidget *parent)
     : QWidget(parent)
 {
     QVBoxLayout *mainLayout = new QVBoxLayout(this);
-    mainLayout->setContentsMargins(5, 5, 5, 5);
-    
-    QLabel *label = new QLabel(tr("Color Palette"), this);
-    mainLayout->addWidget(label);
-    
+    mainLayout->setContentsMargins(0, 0, 0, 0);
+
     m_gridLayout = new QGridLayout();
-    m_gridLayout->setSpacing(2);
+    m_gridLayout->setContentsMargins(0, 0, 0, 0);
+    m_gridLayout->setSpacing(4);
     mainLayout->addLayout(m_gridLayout);
-    
-    mainLayout->addStretch();
     
     createDefaultPalette();
 }
@@ -95,16 +93,24 @@ void ColorPalette::onColorButtonClicked()
 void ColorPalette::createDefaultPalette()
 {
     QVector<QColor> defaultColors = {
-        Qt::black, Qt::white, Qt::red, Qt::green,
-        Qt::blue, Qt::yellow, Qt::cyan, Qt::magenta,
-        QColor(128, 0, 0),    // Maroon
-        QColor(128, 128, 0),  // Olive
-        QColor(0, 128, 0),    // Dark green
-        QColor(128, 0, 128),  // Purple
-        QColor(0, 128, 128),  // Teal
-        QColor(0, 0, 128),    // Navy
-        QColor(255, 165, 0),  // Orange
-        QColor(255, 192, 203) // Pink
+        QColor(22, 24, 26),    // Ink
+        QColor(245, 242, 235), // Paper
+        QColor(210, 73, 47),   // Signal
+        QColor(224, 138, 60),  // Ochre
+        QColor(228, 192, 90),  // Gold
+        QColor(124, 154, 91),  // Sage
+        QColor(63, 122, 107),  // Teal
+        QColor(62, 108, 158),  // Indigo
+        QColor(107, 91, 149),  // Violet
+        QColor(181, 86, 110),  // Rose
+        QColor(140, 106, 79),  // Umber
+        QColor(201, 195, 184), // Stone
+        QColor(43, 46, 49),    // Charcoal
+        QColor(110, 116, 122), // Slate
+        QColor(168, 174, 180), // Ash
+        QColor(240, 217, 201), // Blush
+        QColor(159, 194, 183), // Mint
+        QColor(216, 199, 168)  // Sand
     };
     
     for (const QColor &color : defaultColors) {
@@ -115,13 +121,15 @@ void ColorPalette::createDefaultPalette()
 void ColorPalette::createPaletteButton(const QColor &color)
 {
     QPushButton *button = new QPushButton(this);
-    button->setFixedSize(24, 24);
-    button->setStyleSheet(QString("background-color: %1; border: 1px solid #888;").arg(color.name()));
+    button->setFixedHeight(26);
+    button->setMinimumWidth(20);
+    button->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    button->setCursor(Qt::PointingHandCursor);
+    button->setStyleSheet(QString("QPushButton { background-color: %1; border: 1px solid %2; border-radius: 5px; padding: 0; }QPushButton:hover { border: 1px solid %3; }")
+        .arg(color.name(), ThemeManager::instance()->borderColor().name(), ThemeManager::instance()->accentColor().name()));
     button->setProperty("color", color);
     connect(button, &QPushButton::clicked, this, &ColorPalette::onColorButtonClicked);
-    
-    int count = m_gridLayout->count();
-    int row = count / 4;
-    int col = count % 4;
-    m_gridLayout->addWidget(button, row, col);
+
+    const int count = m_gridLayout->count();
+    m_gridLayout->addWidget(button, count / 6, count % 6);
 }

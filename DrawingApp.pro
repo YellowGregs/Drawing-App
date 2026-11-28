@@ -1,11 +1,8 @@
-QT       += core gui widgets printsupport
+QT       += core gui widgets printsupport svg
 
 greaterThan(QT_MAJOR_VERSION, 4): QT += widgets
 
 CONFIG += c++17
-
-# can make the code fail to compile if it uses deprecated APIs.
-#DEFINES += QT_DISABLE_DEPRECATED_BEFORE=0x060000    # disables all the APIs deprecated before Qt 6.0.0
 
 SOURCES += \
     src/main.cpp \
@@ -14,6 +11,7 @@ SOURCES += \
     src/layer.cpp \
     src/canvasitem.cpp \
     src/layermanager.cpp \
+    src/icons/iconlibrary.cpp \
     src/tools/tool.cpp \
     src/tools/brushtool.cpp \
     src/tools/pentool.cpp \
@@ -28,6 +26,7 @@ SOURCES += \
     src/tools/filltool.cpp \
     src/tools/spraytool.cpp \
     src/tools/calligraphytool.cpp \
+    src/tools/eyedroppertool.cpp \
     src/colorpicker.cpp \
     src/brushengine.cpp \
     src/commandhistory.cpp \
@@ -38,14 +37,19 @@ SOURCES += \
     src/filters/sharpenfilter.cpp \
     src/filters/coloradjustfilter.cpp \
     src/dialogs/newdocumentdialog.cpp \
+    src/dialogs/canvassizedialog.cpp \
     src/dialogs/preferencesdialog.cpp \
     src/dialogs/aboutdialog.cpp \
     src/widgets/layerwidget.cpp \
     src/widgets/colorwheel.cpp \
     src/widgets/simplecolorpicker.cpp \
+    src/widgets/brandmark.cpp \
+    src/widgets/canvaspanel.cpp \
+    src/widgets/titlebar.cpp \
     src/widgets/brushpreview.cpp \
     src/widgets/tooloptionswidget.cpp \
     src/widgets/colorpalette.cpp \
+    src/widgets/toolpalette.cpp \
     src/filemanager.cpp
 
 HEADERS += \
@@ -54,6 +58,7 @@ HEADERS += \
     src/layer.h \
     src/canvasitem.h \
     src/layermanager.h \
+    src/icons/iconlibrary.h \
     src/tools/tool.h \
     src/tools/brushtool.h \
     src/tools/pentool.h \
@@ -68,6 +73,7 @@ HEADERS += \
     src/tools/filltool.h \
     src/tools/spraytool.h \
     src/tools/calligraphytool.h \
+    src/tools/eyedroppertool.h \
     src/colorpicker.h \
     src/brushengine.h \
     src/commandhistory.h \
@@ -78,14 +84,19 @@ HEADERS += \
     src/filters/sharpenfilter.h \
     src/filters/coloradjustfilter.h \
     src/dialogs/newdocumentdialog.h \
+    src/dialogs/canvassizedialog.h \
     src/dialogs/preferencesdialog.h \
     src/dialogs/aboutdialog.h \
     src/widgets/layerwidget.h \
     src/widgets/colorwheel.h \
     src/widgets/simplecolorpicker.h \
+    src/widgets/brandmark.h \
+    src/widgets/canvaspanel.h \
+    src/widgets/titlebar.h \
     src/widgets/brushpreview.h \
     src/widgets/tooloptionswidget.h \
     src/widgets/colorpalette.h \
+    src/widgets/toolpalette.h \
     src/filemanager.h
 
 RESOURCES += \
@@ -93,7 +104,6 @@ RESOURCES += \
 
 INCLUDEPATH += src
 
-# Default rules for deployment.
 qnx: target.path = /tmp/$${TARGET}/bin
 else: unix:!android: target.path = /opt/$${TARGET}/bin
 !isEmpty(target.path): INSTALLS += target
