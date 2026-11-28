@@ -2,6 +2,7 @@
 #define CANVASITEM_H
 
 #include <QColor>
+#include <Qt>
 #include <QFont>
 #include <QPainter>
 #include <QPointF>
@@ -46,6 +47,9 @@ public:
     void setFont(const QFont &font) { m_font = font; }
     QFont font() const { return m_font; }
 
+    void setAlignment(Qt::Alignment alignment) { m_alignment = alignment; }
+    Qt::Alignment alignment() const { return m_alignment; }
+
     QRectF bounds() const;
     QRectF handleRect() const;
     bool hitTest(const QPointF &point, qreal tolerance = 8.0) const;
@@ -68,6 +72,7 @@ private:
     QPointF m_endPoint;
     QString m_text;
     QFont m_font;
+    Qt::Alignment m_alignment;
 };
 
 #endif // CANVASITEM_H

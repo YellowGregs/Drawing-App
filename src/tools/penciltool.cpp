@@ -67,7 +67,8 @@ void PencilTool::drawPixel(const QPoint &pos)
     
     QImage *image = currentLayer->getImage();
     for (const QPoint &point : m_canvas->symmetryPoints(pos)) {
-        if (point.x() >= 0 && point.x() < image->width() && point.y() >= 0 && point.y() < image->height()) {
+        if (point.x() >= 0 && point.x() < image->width() && point.y() >= 0 && point.y() < image->height()
+            && m_canvas->isPointSelected(point)) {
             image->setPixelColor(point, m_canvas->getPrimaryColor());
         }
     }
@@ -81,6 +82,7 @@ void PencilTool::drawLine(const QPoint &from, const QPoint &to)
     }
     
     QPainter painter(currentLayer->getImage());
+    m_canvas->clipPainterToMarquee(painter);
     painter.setPen(QPen(m_canvas->getPrimaryColor(), m_size, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
     painter.setOpacity(m_opacity);
 

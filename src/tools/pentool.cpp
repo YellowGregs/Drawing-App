@@ -67,6 +67,7 @@ void PenTool::drawLine(const QPoint &from, const QPoint &to)
     
     QPainter painter(currentLayer->getImage());
     painter.setRenderHint(QPainter::Antialiasing, true);
+    m_canvas->clipPainterToMarquee(painter);
     painter.setPen(QPen(m_canvas->getPrimaryColor(), m_size, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
     painter.setOpacity(m_opacity);
 

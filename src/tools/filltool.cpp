@@ -28,6 +28,9 @@ void FillTool::mousePressEvent(QMouseEvent *event, const QPoint &pos, qreal pres
                 if (point.x() < 0 || point.x() >= image->width() || point.y() < 0 || point.y() >= image->height()) {
                     continue;
                 }
+                if (!m_canvas->isPointSelected(point)) {
+                    continue;
+                }
 
                 const QColor targetColor = image->pixelColor(point);
                 if (!colorMatch(targetColor, fillColor, 0)) {
@@ -74,6 +77,10 @@ void FillTool::floodFill(QImage *image, const QPoint &pos, const QColor &fillCol
         
         if (p.x() < 0 || p.x() >= image->width() ||
             p.y() < 0 || p.y() >= image->height()) {
+            continue;
+        }
+
+        if (!m_canvas->isPointSelected(p)) {
             continue;
         }
         

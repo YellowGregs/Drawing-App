@@ -14,6 +14,7 @@ CanvasItem::CanvasItem(Type type)
     , m_startPoint(0, 0)
     , m_endPoint(0, 0)
     , m_font("Segoe UI", 24)
+    , m_alignment(Qt::AlignLeft)
 {
 }
 
@@ -29,7 +30,13 @@ QRectF CanvasItem::textRect() const
     const qreal paddingY = 6.0;
     const qreal textWidth = qMax<qreal>(20.0, metrics.horizontalAdvance(m_text));
     const qreal textHeight = qMax<qreal>(metrics.height(), 20.0);
-    return QRectF(m_startPoint.x(), m_startPoint.y(),
+    qreal x = m_startPoint.x();
+    if (m_alignment & Qt::AlignHCenter) {
+        x -= textWidth / 2.0 + paddingX;
+    } else if (m_alignment & Qt::AlignRight) {
+        x -= textWidth + paddingX;
+    }
+    return QRectF(x, m_startPoint.y(),
                   textWidth + paddingX * 2.0,
                   textHeight + paddingY * 2.0);
 }

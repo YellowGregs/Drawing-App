@@ -88,6 +88,7 @@ void BrushTool::mouseReleaseEvent(QMouseEvent *event, const QPoint &pos, qreal p
     if (currentLayer && !currentLayer->isLocked() && !m_strokeBuffer.isNull()) {
         QPainter painter(currentLayer->getImage());
         painter.setCompositionMode(QPainter::CompositionMode_SourceOver);
+        m_canvas->clipPainterToMarquee(painter);
         painter.setOpacity(strokeOpacity());
         painter.drawImage(0, 0, m_strokeBuffer);
         painter.end();
@@ -176,6 +177,87 @@ QImage BrushTool::buildDab() const
                     const qreal edge = qSqrt(ellipse);
                     alpha = edge < hardness ? 1.0 : qMax(0.0, (1.0 - edge) / qMax(0.01, 1.0 - hardness));
                 }
+            } else if (m_strokeStyle == HardRound) {
+                const qreal distance = qSqrt(dx * dx + dy * dy);
+                coverage = qBound(0.0, (radius - distance) / 1.2 + 0.5, 1.0);
+                if (distance < radius) {
+                    alpha = 1.0;
+                }
+            } else if (m_strokeStyle == Airbrush) {
+                const qreal distance = qSqrt(dx * dx + dy * dy);
+                const qreal normalized = distance / radius;
+                coverage = qBound(0.0, (radius - distance) / 2.0 + 0.5, 1.0);
+                if (normalized < 1.0) {
+                    alpha = qPow(1.0 - normalized, 2.4);
+                }
+            } else if (m_strokeStyle == Chisel) {
+                const qreal angle = qDegreesToRadians(45.0);
+                const qreal rx = 0.95 * radius;
+                const qreal ry = 0.30 * radius;
+                const qreal rotatedX = dx * qCos(angle) - dy * qSin(angle);
+                const qreal rotatedY = dx * qSin(angle) + dy * qCos(angle);
+                const qreal ellipse = (rotatedX * rotatedX) / qMax(1.0, rx * rx)
+                                    + (rotatedY * rotatedY) / qMax(1.0, ry * ry);
+                coverage = qBound(0.0, (1.0 - qSqrt(ellipse)) * radius + 0.5, 1.0);
+                if (ellipse <= 1.0) {
+                    const qreal edge = qSqrt(ellipse);
+                    alpha = edge < hardness ? 1.0 : qMax(0.0, (1.0 - edge) / qMax(0.01, 1.0 - hardness));
+                }
+            } else if (m_strokeStyle == Chalk) {
+                const qreal distance = qSqrt(dx * dx + dy * dy);
+                const qreal normalized = distance / radius;
+                coverage = qBound(0.0, radius - distance + 0.5, 1.0);
+                if (distance < radius) {
+                    alpha = normalized < hardness ? 1.0 : qMax(0.0, (1.0 - normalized) / qMax(0.01, 1.0 - hardness));
+                    quint32 hash = quint32(x / 6) * 374761393u + quint32(y / 6) * 668265263u;
+                    hash = (hash ^ (hash >> 13)) * 1274126177u;
+                    const qreal grain = 0.28 + 0.72 * (((hash ^ (hash >> 16)) & 0xff) / 255.0);
+                    alpha *= grain;
+                }
+            } else if (m_strokeStyle == Watercolor) {
+                const qreal distance = qSqrt(dx * dx + dy * dy);
+                const qreal normalized = distance / radius;
+                coverage = qBound(0.0, radius - distance + 0.5, 1.0);
+                if (normalized < 1.0) {
+                    alpha = qPow(1.0 - normalized, 1.35) * 0.66;
+                    quint32 hash = quint32(x / 5) * 2246822519u + quint32(y / 5) * 3266489917u;
+                    hash = (hash ^ (hash >> 15)) * 2654435761u;
+                    alpha *= 0.55 + 0.45 * (((hash ^ (hash >> 13)) & 0xff) / 255.0);
+                }
+            } else if (m_strokeStyle == Ink) {
+                const qreal angle = qDegreesToRadians(35.0);
+                const qreal rx = 0.92 * radius;
+                const qreal ry = 0.52 * radius;
+                const qreal rotatedX = dx * qCos(angle) - dy * qSin(angle);
+                const qreal rotatedY = dx * qSin(angle) + dy * qCos(angle);
+                const qreal ellipse = (rotatedX * rotatedX) / qMax(1.0, rx * rx)
+                                    + (rotatedY * rotatedY) / qMax(1.0, ry * ry);
+                coverage = qBound(0.0, (1.0 - qSqrt(ellipse)) * radius + 0.5, 1.0);
+                if (ellipse <= 1.0) {
+                    alpha = 1.0;
+                    quint32 hash = quint32(x) * 3266489917u + quint32(y) * 668265263u;
+                    hash = (hash ^ (hash >> 13)) * 1274126177u;
+                    if ((hash & 0xff) < 22) {
+                        alpha *= 0.82;
+                    }
+                }
+            } else if (m_strokeStyle == Bristle) {
+                const qreal distance = qSqrt(dx * dx + dy * dy);
+                const qreal normalized = distance / radius;
+                coverage = qBound(0.0, radius - distance + 0.5, 1.0);
+                if (distance < radius) {
+                    alpha = normalized < hardness ? 1.0 : qMax(0.0, (1.0 - normalized) / qMax(0.01, 1.0 - hardness));
+                    const qreal phase = dx + radius;
+                    const qreal stripe = phase - 10.0 * qFloor(phase / 10.0);
+                    if (stripe < 3.0) {
+                        alpha *= 0.12;
+                    }
+                    quint32 hash = quint32(x) * 374761393u + quint32(y / 2) * 668265263u;
+                    hash = (hash ^ (hash >> 13)) * 1274126177u;
+                    if (((hash >> 8) & 0xff) < 35) {
+                        alpha *= 0.28;
+                    }
+                }
             } else {
                 const qreal distance = qSqrt(dx * dx + dy * dy);
                 const qreal normalized = distance / radius;
@@ -220,7 +302,13 @@ void BrushTool::drawStroke(const QPointF &from, const QPointF &to, qreal pressur
 
     const QPointF delta = to - from;
     const qreal distance = qSqrt(delta.x() * delta.x() + delta.y() * delta.y());
-    const qreal spacing = qMax(0.5, m_spacing * qMax(1.0, m_size * qBound(0.05, pressureTo, 1.0)));
+    qreal spacingScale = m_spacing;
+    if (m_strokeStyle == Chalk) {
+        spacingScale = qMax(spacingScale, 0.3);
+    } else if (m_strokeStyle == Bristle) {
+        spacingScale = qMax(spacingScale, 0.32);
+    }
+    const qreal spacing = qMax(0.5, spacingScale * qMax(1.0, m_size * qBound(0.05, pressureTo, 1.0)));
     const int steps = qMax(1, static_cast<int>(qCeil(distance / spacing)));
 
     for (int i = 0; i <= steps; ++i) {

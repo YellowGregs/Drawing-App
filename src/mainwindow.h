@@ -57,6 +57,8 @@ private slots:
     void paste();
     void selectAll();
     void deselectAll();
+    void invertSelection();
+    void placeImage();
     void clearLayer();
 
     void zoomIn();
@@ -177,6 +179,8 @@ private:
     QAction *m_copyAction;
     QAction *m_pasteAction;
     QAction *m_selectAllAction;
+    QAction *m_invertSelectionAction;
+    QAction *m_placeImageAction;
     QAction *m_deselectAction;
     QAction *m_clearLayerAction;
 
@@ -211,6 +215,7 @@ private:
     QAction *m_rectAction;
     QAction *m_ellipseAction;
     QAction *m_polygonAction;
+    QAction *m_marqueeAction;
     QAction *m_selectAction;
     QAction *m_textAction;
     QAction *m_fillAction;
@@ -241,6 +246,13 @@ private:
 
     QAction *m_aboutAction;
     QAction *m_helpAction;
+
+    QVector<QPair<QString, QAction *>> m_shortcutActions;
+    QList<QList<QKeySequence>> m_defaultShortcuts;
+    void registerShortcutActions();
+    void loadShortcutOverrides();
+    void saveShortcutOverrides();
+    void openShortcutsEditor();
 
     QList<QPair<QAction *, QString>> m_actionIcons;
     QString m_currentFilePath;

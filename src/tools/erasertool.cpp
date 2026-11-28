@@ -68,6 +68,7 @@ void EraserTool::erase(const QPoint &pos, qreal pressure)
     if (eraserSize < 1) eraserSize = 1;
     
     QPainter painter(currentLayer->getImage());
+    m_canvas->clipPainterToMarquee(painter);
     painter.setCompositionMode(QPainter::CompositionMode_Clear);
     painter.setPen(Qt::NoPen);
     painter.setBrush(Qt::black);

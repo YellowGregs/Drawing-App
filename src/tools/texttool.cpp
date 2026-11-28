@@ -34,10 +34,10 @@ void TextTool::mousePressEvent(QMouseEvent *event, const QPoint &pos, qreal pres
 
     if (m_canvas->selectItemAt(pos)) {
         if (!m_canvas->editSelectedText(m_text, m_font)) {
-            m_canvas->addTextItem(m_textPosition, m_text, m_font, m_canvas->getPrimaryColor(), m_opacity);
+            m_canvas->addTextItem(m_textPosition, m_text, m_font, m_canvas->getPrimaryColor(), m_opacity, m_alignment);
         }
     } else {
-        m_canvas->addTextItem(m_textPosition, m_text, m_font, m_canvas->getPrimaryColor(), m_opacity);
+        m_canvas->addTextItem(m_textPosition, m_text, m_font, m_canvas->getPrimaryColor(), m_opacity, m_alignment);
     }
 }
 

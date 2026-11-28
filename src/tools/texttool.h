@@ -23,10 +23,14 @@ public:
     void setText(const QString &text) { m_text = text; emit propertyChanged(); }
     QString getText() const { return m_text; }
 
+    void setAlignment(Qt::Alignment alignment) { m_alignment = alignment; }
+    Qt::Alignment getAlignment() const { return m_alignment; }
+
 private:
     QFont m_font;
     QString m_text;
     QPoint m_textPosition;
+    Qt::Alignment m_alignment = Qt::AlignLeft;
 };
 
 #endif // TEXTTOOL_H

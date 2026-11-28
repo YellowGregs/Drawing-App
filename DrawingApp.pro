@@ -18,6 +18,7 @@ SOURCES += \
     src/tools/penciltool.cpp \
     src/tools/erasertool.cpp \
     src/tools/linetool.cpp \
+    src/tools/marqueetool.cpp \
     src/tools/rectangletool.cpp \
     src/tools/ellipsetool.cpp \
     src/tools/polygontool.cpp \
@@ -65,6 +66,7 @@ HEADERS += \
     src/tools/penciltool.h \
     src/tools/erasertool.h \
     src/tools/linetool.h \
+    src/tools/marqueetool.h \
     src/tools/rectangletool.h \
     src/tools/ellipsetool.h \
     src/tools/polygontool.h \

@@ -7,6 +7,7 @@
 #include "dialogs/canvassizedialog.h"
 #include "dialogs/newdocumentdialog.h"
 #include "dialogs/preferencesdialog.h"
+#include "dialogs/shortcutsdialog.h"
 #include "filters/blurfilter.h"
 #include "filters/coloradjustfilter.h"
 #include "filters/sharpenfilter.h"
@@ -24,6 +25,7 @@
 #include "tools/penciltool.h"
 #include "tools/polygontool.h"
 #include "tools/rectangletool.h"
+#include "tools/marqueetool.h"
 #include "tools/selecttool.h"
 #include "tools/spraytool.h"
 #include "tools/texttool.h"
@@ -46,6 +48,7 @@
 #include <QCloseEvent>
 #include <QColorDialog>
 #include <QFileDialog>
+#include <QImageReader>
 #include <QFileInfo>
 #include <QGraphicsOpacityEffect>
 #include <QFrame>
@@ -132,6 +135,8 @@ MainWindow::MainWindow(QWidget *parent)
     m_canvas->setCommandHistory(m_commandHistory);
 
     createActions();
+    registerShortcutActions();
+    loadShortcutOverrides();
     createMenus();
     createTitleBar();
     createToolBars();
@@ -193,6 +198,9 @@ void MainWindow::createActions()
     m_openAction = createAction(tr("&Open..."), QStringLiteral("open"), QKeySequence::Open);
     connect(m_openAction, &QAction::triggered, this, &MainWindow::openDocument);
 
+    m_placeImageAction = createAction(tr("Place &Image as Layer..."), QStringLiteral("image"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_O));
+    connect(m_placeImageAction, &QAction::triggered, this, &MainWindow::placeImage);
+
     m_saveAction = createAction(tr("&Save"), QStringLiteral("save"), QKeySequence::Save);
     connect(m_saveAction, &QAction::triggered, this, &MainWindow::saveDocument);
 
@@ -209,10 +217,12 @@ void MainWindow::createActions()
     m_exitAction->setShortcut(QKeySequence::Quit);
     connect(m_exitAction, &QAction::triggered, this, &QWidget::close);
 
-    m_undoAction = createAction(tr("&Undo"), QStringLiteral("undo"), QKeySequence::Undo);
+    m_undoAction = createAction(tr("&Undo"), QStringLiteral("undo"), QKeySequence(Qt::CTRL | Qt::Key_Z));
+    m_undoAction->setShortcutContext(Qt::WindowShortcut);
     connect(m_undoAction, &QAction::triggered, this, &MainWindow::undo);
 
-    m_redoAction = createAction(tr("&Redo"), QStringLiteral("redo"), QKeySequence::Redo);
+    m_redoAction = createAction(tr("&Redo"), QStringLiteral("redo"), QKeySequence(Qt::CTRL | Qt::Key_Y));
+    m_redoAction->setShortcuts({QKeySequence(Qt::CTRL | Qt::Key_Y), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Z)});
     connect(m_redoAction, &QAction::triggered, this, &MainWindow::redo);
 
     m_cutAction = createAction(tr("Cu&t"), QStringLiteral("cut"), QKeySequence::Cut);
@@ -229,8 +239,11 @@ void MainWindow::createActions()
     connect(m_selectAllAction, &QAction::triggered, this, &MainWindow::selectAll);
 
     m_deselectAction = new QAction(tr("&Deselect"), this);
-    m_deselectAction->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_D));
+    m_deselectAction->setShortcuts({QKeySequence(Qt::CTRL | Qt::Key_D), QKeySequence(Qt::Key_Escape)});
     connect(m_deselectAction, &QAction::triggered, this, &MainWindow::deselectAll);
+
+    m_invertSelectionAction = createAction(tr("&Invert Selection"), QStringLiteral("swap"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_I));
+    connect(m_invertSelectionAction, &QAction::triggered, this, &MainWindow::invertSelection);
 
     m_clearLayerAction = createAction(tr("Clear &Layer"), QStringLiteral("eraser"), QKeySequence(Qt::Key_Delete));
     connect(m_clearLayerAction, &QAction::triggered, this, &MainWindow::clearLayer);
@@ -331,6 +344,10 @@ void MainWindow::createActions()
     m_polygonAction = createAction(tr("Pol&ygon"), QStringLiteral("polygon"), QKeySequence(Qt::Key_Y));
     m_polygonAction->setCheckable(true);
     m_toolActionGroup->addAction(m_polygonAction);
+
+    m_marqueeAction = createAction(tr("Mar&quee"), QStringLiteral("marquee"), QKeySequence(Qt::Key_M));
+    m_marqueeAction->setCheckable(true);
+    m_toolActionGroup->addAction(m_marqueeAction);
 
     m_selectAction = createAction(tr("&Select"), QStringLiteral("select"), QKeySequence(Qt::Key_S));
     m_selectAction->setCheckable(true);
@@ -449,6 +466,7 @@ void MainWindow::createMenus()
     QMenu *fileMenu = m_menuBar->addMenu(tr("&File"));
     fileMenu->addAction(m_newAction);
     fileMenu->addAction(m_openAction);
+    fileMenu->addAction(m_placeImageAction);
     fileMenu->addSeparator();
     fileMenu->addAction(m_saveAction);
     fileMenu->addAction(m_saveAsAction);
@@ -469,6 +487,7 @@ void MainWindow::createMenus()
     editMenu->addSeparator();
     editMenu->addAction(m_selectAllAction);
     editMenu->addAction(m_deselectAction);
+    editMenu->addAction(m_invertSelectionAction);
 
     QMenu *viewMenu = m_menuBar->addMenu(tr("&View"));
     viewMenu->addAction(m_zoomInAction);
@@ -497,6 +516,8 @@ void MainWindow::createMenus()
     layerMenu->addAction(m_flattenAction);
 
     QMenu *imageMenu = m_menuBar->addMenu(tr("&Image"));
+    imageMenu->addAction(m_placeImageAction);
+    imageMenu->addSeparator();
     imageMenu->addAction(m_resizeAction);
     imageMenu->addAction(m_cropAction);
     imageMenu->addSeparator();
@@ -528,6 +549,7 @@ void MainWindow::createMenus()
     toolsMenu->addAction(m_sprayAction);
     toolsMenu->addAction(m_calligraphyAction);
     toolsMenu->addAction(m_textAction);
+    toolsMenu->addAction(m_marqueeAction);
     toolsMenu->addAction(m_selectAction);
     toolsMenu->addSeparator();
 
@@ -781,6 +803,7 @@ void MainWindow::createToolRail()
     m_toolPalette->addTool(m_eyedropperAction);
     m_toolPalette->addSeparator();
     m_toolPalette->addTool(m_textAction);
+    m_toolPalette->addTool(m_marqueeAction);
     m_toolPalette->addTool(m_selectAction);
 
     m_toolDock->setWidget(m_toolPalette);
@@ -839,7 +862,7 @@ void MainWindow::createDockWidgets()
 
     m_layerTab = addTab(tr("Layers"), 0);
     m_colorTab = addTab(tr("Color"), 1);
-    m_optionsTab = addTab(tr("Options"), 2);
+    m_optionsTab = addTab(tr("Properties"), 2);
     m_canvasTab = addTab(tr("Canvas"), 3);
     m_layerTab->setChecked(true);
 
@@ -887,6 +910,7 @@ void MainWindow::createCompactMenu()
     QMenu *fileMenu = m_compactMenu->addMenu(tr("File"));
     fileMenu->addAction(m_newAction);
     fileMenu->addAction(m_openAction);
+    fileMenu->addAction(m_placeImageAction);
     fileMenu->addAction(m_saveAction);
     fileMenu->addAction(m_saveAsAction);
     fileMenu->addAction(m_exportAction);
@@ -899,6 +923,7 @@ void MainWindow::createCompactMenu()
     editMenu->addAction(m_clearLayerAction);
     editMenu->addAction(m_selectAllAction);
     editMenu->addAction(m_deselectAction);
+    editMenu->addAction(m_invertSelectionAction);
 
     QMenu *viewMenu = m_compactMenu->addMenu(tr("View"));
     viewMenu->addAction(m_zoomInAction);
@@ -923,6 +948,7 @@ void MainWindow::createCompactMenu()
     layerMenu->addAction(m_flattenAction);
 
     QMenu *imageMenu = m_compactMenu->addMenu(tr("Image"));
+    imageMenu->addAction(m_placeImageAction);
     imageMenu->addAction(m_resizeAction);
     imageMenu->addAction(m_cropAction);
     imageMenu->addAction(m_rotateAction);
@@ -1247,6 +1273,29 @@ void MainWindow::newDocument()
     updateTitle();
 }
 
+void MainWindow::placeImage()
+{
+    const QString fileName = QFileDialog::getOpenFileName(this, tr("Place Image"), QString(), tr("Images (*.png *.jpg *.jpeg *.bmp *.gif *.webp);;All Files (*)"));
+    if (fileName.isEmpty()) {
+        return;
+    }
+
+    QImageReader reader(fileName);
+    reader.setAutoTransform(true);
+    const QImage image = reader.read();
+    if (image.isNull()) {
+        statusBar()->showMessage(tr("Could not load %1").arg(QFileInfo(fileName).fileName()), 3000);
+        return;
+    }
+
+    if (m_canvas->placeImage(image)) {
+        m_isModified = true;
+        updateCanvasPanel();
+        updateTitle();
+        statusBar()->showMessage(tr("Placed %1 as a new layer").arg(QFileInfo(fileName).fileName()), 2500);
+    }
+}
+
 void MainWindow::openDocument()
 {
     const QString fileName = QFileDialog::getOpenFileName(this, tr("Open Document"), QString(), tr("Images (*.png *.jpg *.jpeg *.bmp *.gif);;All Files (*)"));
@@ -1372,12 +1421,20 @@ void MainWindow::paste()
 
 void MainWindow::selectAll()
 {
-    statusBar()->showMessage(tr("Use Copy to copy the whole canvas, or the Select tool to move text and shapes."), 4000);
+    m_canvas->selectAllMarquee();
+    statusBar()->showMessage(tr("Whole canvas selected"), 1500);
 }
 
 void MainWindow::deselectAll()
 {
+    m_canvas->clearMarqueeSelection();
     m_canvas->clearSelection();
+}
+
+void MainWindow::invertSelection()
+{
+    m_canvas->invertMarqueeSelection();
+    statusBar()->showMessage(tr("Selection inverted"), 1500);
 }
 
 void MainWindow::clearLayer()
@@ -1630,30 +1687,151 @@ void MainWindow::showAbout()
     dialog.exec();
 }
 
+void MainWindow::openShortcutsEditor()
+{
+    QList<QPair<QString, QList<QKeySequence>>> items;
+    for (const auto &entry : m_shortcutActions) {
+        QString label = entry.second->text();
+        label.remove(QLatin1Char('&'));
+        items.append(qMakePair(label, entry.second->shortcuts()));
+    }
+
+    ShortcutsDialog dialog(items, m_defaultShortcuts, this);
+    if (dialog.exec() != QDialog::Accepted) {
+        return;
+    }
+
+    const QList<QList<QKeySequence>> sequences = dialog.keySequences();
+    for (int i = 0; i < m_shortcutActions.size() && i < sequences.size(); ++i) {
+        m_shortcutActions.at(i).second->setShortcuts(sequences.at(i));
+    }
+    saveShortcutOverrides();
+    statusBar()->showMessage(tr("Keyboard shortcuts updated"), 2000);
+}
+
+void MainWindow::registerShortcutActions()
+{
+    const auto add = [this](const QString &id, QAction *action) {
+        if (action) {
+            m_shortcutActions.append(qMakePair(id, action));
+        }
+    };
+
+    add(QStringLiteral("file.new"), m_newAction);
+    add(QStringLiteral("file.open"), m_openAction);
+    add(QStringLiteral("file.placeImage"), m_placeImageAction);
+    add(QStringLiteral("file.save"), m_saveAction);
+    add(QStringLiteral("file.saveAs"), m_saveAsAction);
+    add(QStringLiteral("file.export"), m_exportAction);
+    add(QStringLiteral("file.print"), m_printAction);
+    add(QStringLiteral("file.exit"), m_exitAction);
+
+    add(QStringLiteral("edit.undo"), m_undoAction);
+    add(QStringLiteral("edit.redo"), m_redoAction);
+    add(QStringLiteral("edit.cut"), m_cutAction);
+    add(QStringLiteral("edit.copy"), m_copyAction);
+    add(QStringLiteral("edit.paste"), m_pasteAction);
+    add(QStringLiteral("edit.clearLayer"), m_clearLayerAction);
+    add(QStringLiteral("edit.selectAll"), m_selectAllAction);
+    add(QStringLiteral("edit.deselect"), m_deselectAction);
+    add(QStringLiteral("edit.invertSelection"), m_invertSelectionAction);
+
+    add(QStringLiteral("view.zoomIn"), m_zoomInAction);
+    add(QStringLiteral("view.zoomOut"), m_zoomOutAction);
+    add(QStringLiteral("view.zoomFit"), m_zoomFitAction);
+    add(QStringLiteral("view.zoomActual"), m_zoomActualAction);
+    add(QStringLiteral("view.grid"), m_gridAction);
+    add(QStringLiteral("view.rulers"), m_rulersAction);
+    add(QStringLiteral("view.fullScreen"), m_fullScreenAction);
+    add(QStringLiteral("view.panels"), m_panelsAction);
+    add(QStringLiteral("view.compact"), m_compactAction);
+
+    add(QStringLiteral("tool.brush"), m_brushAction);
+    add(QStringLiteral("tool.pen"), m_penAction);
+    add(QStringLiteral("tool.pencil"), m_pencilAction);
+    add(QStringLiteral("tool.eraser"), m_eraserAction);
+    add(QStringLiteral("tool.spray"), m_sprayAction);
+    add(QStringLiteral("tool.calligraphy"), m_calligraphyAction);
+    add(QStringLiteral("tool.line"), m_lineAction);
+    add(QStringLiteral("tool.rectangle"), m_rectAction);
+    add(QStringLiteral("tool.ellipse"), m_ellipseAction);
+    add(QStringLiteral("tool.polygon"), m_polygonAction);
+    add(QStringLiteral("tool.fill"), m_fillAction);
+    add(QStringLiteral("tool.eyedropper"), m_eyedropperAction);
+    add(QStringLiteral("tool.text"), m_textAction);
+    add(QStringLiteral("tool.marquee"), m_marqueeAction);
+    add(QStringLiteral("tool.select"), m_selectAction);
+
+    add(QStringLiteral("layer.new"), m_newLayerAction);
+    add(QStringLiteral("layer.duplicate"), m_duplicateLayerAction);
+    add(QStringLiteral("layer.delete"), m_deleteLayerAction);
+    add(QStringLiteral("layer.mergeDown"), m_mergeDownAction);
+    add(QStringLiteral("layer.flatten"), m_flattenAction);
+
+    add(QStringLiteral("image.resize"), m_resizeAction);
+    add(QStringLiteral("image.crop"), m_cropAction);
+    add(QStringLiteral("image.rotate"), m_rotateAction);
+    add(QStringLiteral("image.flipH"), m_flipHAction);
+    add(QStringLiteral("image.flipV"), m_flipVAction);
+
+    add(QStringLiteral("help.shortcuts"), m_helpAction);
+}
+
+void MainWindow::loadShortcutOverrides()
+{
+    m_defaultShortcuts.clear();
+    QSettings settings;
+    const int shortcutsFormat = settings.value(QStringLiteral("shortcuts/format"), 1).toInt();
+
+    for (const auto &entry : m_shortcutActions) {
+        m_defaultShortcuts.append(entry.second->shortcuts());
+        const QString key = QStringLiteral("shortcuts/") + entry.first;
+        if (settings.contains(key)) {
+            const QVariant storedValue = settings.value(key);
+            const bool storedIsList = storedValue.typeId() == QMetaType::QStringList;
+            QStringList stored;
+            if (storedIsList) {
+                stored = storedValue.toStringList();
+            } else if (!storedValue.toString().isEmpty()) {
+                stored.append(storedValue.toString());
+            }
+
+            QList<QKeySequence> sequences;
+            for (const QString &value : stored) {
+                if (!value.isEmpty()) {
+                    sequences.append(QKeySequence(value));
+                }
+            }
+            if (shortcutsFormat < 2 && !storedIsList && sequences.size() == 1) {
+                // Legacy saves predate the alternate column; keep the built-in alternate when the primary is unchanged.
+                const QList<QKeySequence> defaultSequences = m_defaultShortcuts.last();
+                if (!defaultSequences.isEmpty() && sequences.first() == defaultSequences.first()) {
+                    for (int index = 1; index < defaultSequences.size(); ++index) {
+                        sequences.append(defaultSequences.at(index));
+                    }
+                }
+            }
+            entry.second->setShortcuts(sequences);
+        }
+    }
+}
+
+void MainWindow::saveShortcutOverrides()
+{
+    QSettings settings;
+    settings.setValue(QStringLiteral("shortcuts/format"), 2);
+    for (const auto &entry : m_shortcutActions) {
+        QStringList values;
+        for (const QKeySequence &sequence : entry.second->shortcuts()) {
+            values.append(sequence.toString(QKeySequence::PortableText));
+        }
+        settings.setValue(QStringLiteral("shortcuts/") + entry.first, values);
+    }
+}
+
 void MainWindow::showHelp()
 {
-    QMessageBox::information(this, tr("Shortcuts and Help"),
-        tr("Tools\n"
-           "B Brush   P Pen   N Pencil   E Eraser   L Line\n"
-           "R Rectangle   O Ellipse   Y Polygon   S Select\n"
-           "T Text   F Bucket   A Spray   C Calligraphy   I Eyedropper\n\n"
-           "Canvas\n"
-           "Ctrl+Wheel  Zoom at the cursor\n"
-           "Ctrl+0  Fit to screen      Ctrl+1  Actual size\n"
-           "Shift+Drag or Middle Mouse  Pan\n"
-           "Shift+Wheel  Pan horizontally\n"
-           "Alt+Click  Pick a color from the canvas\n\n"
-           "Touch\n"
-           "One finger draws, two fingers pan and pinch to zoom.\n"
-           "Turn on View > Compact Touch Layout for a touch-first interface.\n\n"
-           "Brushes\n"
-           "[ and ]  Change brush size\n"
-           "Delete  Clear the current layer\n\n"
-           "Layers\n"
-           "Ctrl+Shift+N  New layer      Ctrl+E  Merge down\n"
-           "Double-click a layer to rename it\n\n"
-           "Symmetry\n"
-           "Tools > Symmetry for vertical, horizontal or quad mirror drawing."));
+    openShortcutsEditor();
 }
 
 void MainWindow::selectTool()
@@ -1683,6 +1861,8 @@ void MainWindow::selectTool()
         tool = new EllipseTool(m_canvas);
     } else if (action == m_polygonAction) {
         tool = new PolygonTool(m_canvas);
+    } else if (action == m_marqueeAction) {
+        tool = new MarqueeTool(m_canvas);
     } else if (action == m_selectAction) {
         tool = new SelectTool(m_canvas);
     } else if (action == m_textAction) {
@@ -1701,8 +1881,8 @@ void MainWindow::selectTool()
         return;
     }
 
-    m_canvas->setCurrentTool(tool);
     m_toolOptionsWidget->setTool(tool);
+    m_canvas->setCurrentTool(tool);
     connect(tool, &Tool::propertyChanged, this, &MainWindow::updateQuickControls);
 
     updateQuickControls();

@@ -17,6 +17,9 @@ class LayerManager;
 class QNativeGestureEvent;
 class QTouchEvent;
 class QVariantAnimation;
+class QPainterPath;
+class QRegion;
+class QTimer;
 class Tool;
 
 class Canvas : public QWidget
@@ -50,8 +53,9 @@ public:
     bool applyFilterToCurrentLayer(FilterBase &filter);
     bool clearCurrentLayer();
     bool pasteImage(const QImage &image);
+    bool placeImage(const QImage &image);
 
-    int addTextItem(const QPoint &position, const QString &text, const QFont &font, const QColor &color, qreal opacity);
+    int addTextItem(const QPoint &position, const QString &text, const QFont &font, const QColor &color, qreal opacity, Qt::Alignment alignment = Qt::AlignLeft);
     int addShapeItem(const QString &shapeType, const QPoint &start, const QPoint &end, const QColor &color, qreal opacity, int strokeWidth, bool filled);
     bool selectItemAt(const QPoint &pos);
     void clearItemSelection();
@@ -62,6 +66,14 @@ public:
     bool editSelectedText(const QString &text, const QFont &font);
     bool updateSelectedShape(bool filled, int strokeWidth);
     bool updateSelectedTextFont(const QFont &font);
+    bool hasSelectedText() const;
+    QFont selectedTextFont() const;
+    Qt::Alignment selectedTextAlignment() const;
+    qreal selectedTextOpacity() const;
+    QPointF selectedItemPosition() const;
+    bool moveSelectedItemTo(const QPointF &position);
+    bool updateSelectedTextAlignment(Qt::Alignment alignment);
+    bool updateSelectedTextOpacity(qreal opacity);
     QString selectedText() const;
 
     LayerManager *getLayerManager() const { return m_layerManager; }
@@ -99,12 +111,25 @@ public:
     SymmetryMode symmetryMode() const { return m_symmetryMode; }
     QVector<QPoint> symmetryPoints(const QPoint &point) const;
     QPoint stabilizedPoint(const QPoint &raw);
+    void finishStabilizedStroke(const QPoint &canvasPos, const QPointF &viewPos, const QPointF &globalPos, Qt::KeyboardModifiers modifiers, qreal pressure);
 
     void setTouchMode(bool enabled);
     bool isTouchMode() const { return m_touchMode; }
     void setBrushCursorVisible(bool visible);
 
     void clearSelection();
+
+    void setMarqueeSelection(const QRect &rect, bool inverted = false);
+    void clearMarqueeSelection();
+    void selectAllMarquee();
+    void invertMarqueeSelection();
+    bool hasMarqueeSelection() const { return m_hasMarquee; }
+    QRect marqueeSelectionRect() const { return m_marqueeRect; }
+    bool isMarqueeInverted() const { return m_marqueeInverted; }
+    QPainterPath marqueePath() const;
+    QRegion marqueeUpdateRegion() const;
+    void clipPainterToMarquee(QPainter &painter) const;
+    bool isPointSelected(const QPoint &point) const;
 
     QSize getDocumentSize() const { return m_documentSize; }
     QPoint getCursorPosition() const { return m_cursorPosition; }
@@ -115,6 +140,8 @@ signals:
     void cursorPositionChanged(const QPoint &pos);
     void zoomChanged(qreal zoom);
     void colorPicked(const QColor &color);
+    void marqueeSelectionChanged();
+    void itemSelectionChanged();
 
 protected:
     void paintEvent(QPaintEvent *event) override;
@@ -184,6 +211,11 @@ private:
     BackgroundMode m_backgroundMode;
     QPixmap m_checkerTile;
     QVariantAnimation *m_viewAnimation;
+    QRect m_marqueeRect;
+    bool m_hasMarquee;
+    bool m_marqueeInverted;
+    QTimer *m_antsTimer;
+    int m_antsOffset;
 
     QVector<CanvasItem> m_items;
     int m_selectedItemIndex;

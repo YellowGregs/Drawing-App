@@ -14,6 +14,7 @@
 #include <QMenu>
 #include <QPainter>
 #include <QSlider>
+#include <QSpinBox>
 #include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -158,13 +159,19 @@ void LayerWidget::setupUI()
     m_opacitySlider = new QSlider(Qt::Horizontal, this);
     m_opacitySlider->setRange(0, 100);
     m_opacitySlider->setValue(100);
+    m_opacitySlider->setToolTip(tr("Layer opacity: 100% is opaque, 0% is fully transparent"));
     connect(m_opacitySlider, &QSlider::valueChanged, this, &LayerWidget::onOpacityChanged);
     opacityLayout->addWidget(m_opacitySlider, 1);
 
-    m_opacityLabel = new QLabel(QStringLiteral("100%"), this);
-    m_opacityLabel->setMinimumWidth(38);
-    m_opacityLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-    opacityLayout->addWidget(m_opacityLabel);
+    m_opacitySpinBox = new QSpinBox(this);
+    m_opacitySpinBox->setRange(0, 100);
+    m_opacitySpinBox->setValue(100);
+    m_opacitySpinBox->setSuffix(QStringLiteral("%"));
+    m_opacitySpinBox->setFixedWidth(64);
+    m_opacitySpinBox->setAlignment(Qt::AlignRight);
+    m_opacitySpinBox->setToolTip(tr("Layer opacity: 100% is opaque, 0% is fully transparent"));
+    connect(m_opacitySpinBox, QOverload<int>::of(&QSpinBox::valueChanged), this, &LayerWidget::onOpacityChanged);
+    opacityLayout->addWidget(m_opacitySpinBox);
     mainLayout->addLayout(opacityLayout);
 
     auto *blendLayout = new QHBoxLayout();
@@ -305,9 +312,12 @@ void LayerWidget::updateLayerList()
     Layer *currentLayer = m_layerManager->getCurrentLayer();
     if (currentLayer) {
         m_opacitySlider->blockSignals(true);
-        m_opacitySlider->setValue(qRound(currentLayer->getOpacity() * 100));
+        m_opacitySpinBox->blockSignals(true);
+        const int opacityValue = qRound(currentLayer->getOpacity() * 100);
+        m_opacitySlider->setValue(opacityValue);
+        m_opacitySpinBox->setValue(opacityValue);
         m_opacitySlider->blockSignals(false);
-        m_opacityLabel->setText(QStringLiteral("%1%").arg(qRound(currentLayer->getOpacity() * 100)));
+        m_opacitySpinBox->blockSignals(false);
 
         m_visibilityButton->blockSignals(true);
         m_visibilityButton->setChecked(currentLayer->isVisible());
@@ -375,7 +385,12 @@ void LayerWidget::onOpacityChanged(int value)
     }
 
     layer->setOpacity(value / 100.0);
-    m_opacityLabel->setText(QStringLiteral("%1%").arg(value));
+    m_opacitySlider->blockSignals(true);
+    m_opacitySpinBox->blockSignals(true);
+    m_opacitySlider->setValue(value);
+    m_opacitySpinBox->setValue(value);
+    m_opacitySlider->blockSignals(false);
+    m_opacitySpinBox->blockSignals(false);
     emit m_layerManager->layersChanged();
 }
 

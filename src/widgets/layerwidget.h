@@ -12,6 +12,7 @@ class QLabel;
 class QListWidget;
 class QListWidgetItem;
 class QSlider;
+class QSpinBox;
 class QToolButton;
 
 class LayerWidget : public QWidget
@@ -44,7 +45,7 @@ private:
     LayerManager *m_layerManager;
     QListWidget *m_layerList;
     QSlider *m_opacitySlider;
-    QLabel *m_opacityLabel;
+    QSpinBox *m_opacitySpinBox;
     QComboBox *m_blendModeCombo;
     QToolButton *m_visibilityButton;
     QToolButton *m_lockButton;

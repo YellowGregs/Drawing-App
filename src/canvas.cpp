@@ -9,6 +9,7 @@
 #include "tools/tool.h"
 
 #include <QImageReader>
+#include <QTimer>
 #include <QImageWriter>
 #include <QLineF>
 #include <QMouseEvent>
@@ -16,6 +17,7 @@
 #include <QPainter>
 #include <QVariantAnimation>
 #include <QPainterPath>
+#include <QRegion>
 #include <QTabletEvent>
 #include <QTouchEvent>
 #include <QTransform>
@@ -47,6 +49,10 @@ Canvas::Canvas(QWidget *parent)
     , m_symmetryMode(SymmetryOff)
     , m_backgroundMode(TransparentBackground)
     , m_viewAnimation(nullptr)
+    , m_hasMarquee(false)
+    , m_marqueeInverted(false)
+    , m_antsTimer(nullptr)
+    , m_antsOffset(0)
     , m_selectedItemIndex(-1)
     , m_isDraggingItem(false)
     , m_isResizingItem(false)
@@ -59,6 +65,18 @@ Canvas::Canvas(QWidget *parent)
     setCursor(Qt::CrossCursor);
 
     rebuildCheckerTile();
+
+    m_antsTimer = new QTimer(this);
+    m_antsTimer->setInterval(110);
+    connect(m_antsTimer, &QTimer::timeout, this, [this]() {
+        m_antsOffset = (m_antsOffset + 1) % 8;
+        const QRegion dirty = marqueeUpdateRegion();
+        if (dirty.isEmpty()) {
+            update();
+        } else {
+            update(dirty);
+        }
+    });
 
     m_layerManager = new LayerManager(m_documentSize, this);
     m_layerManager->addLayer();
@@ -93,6 +111,8 @@ void Canvas::newDocument(int width, int height, const QColor &backgroundColor)
 
     m_items.clear();
     m_selectedItemIndex = -1;
+    clearMarqueeSelection();
+    emit itemSelectionChanged();
     zoomToFit();
 
     update();
@@ -115,6 +135,8 @@ bool Canvas::loadDocument(const QString &filePath)
 
     m_items.clear();
     m_selectedItemIndex = -1;
+    clearMarqueeSelection();
+    emit itemSelectionChanged();
     zoomToFit();
 
     update();
@@ -128,7 +150,7 @@ bool Canvas::saveDocument(const QString &filePath)
     return writer.write(getCompositeImage());
 }
 
-int Canvas::addTextItem(const QPoint &position, const QString &text, const QFont &font, const QColor &color, qreal opacity)
+int Canvas::addTextItem(const QPoint &position, const QString &text, const QFont &font, const QColor &color, qreal opacity, Qt::Alignment alignment)
 {
     if (text.trimmed().isEmpty()) {
         return -1;
@@ -141,11 +163,13 @@ int Canvas::addTextItem(const QPoint &position, const QString &text, const QFont
     item.setFont(font);
     item.setColor(color);
     item.setOpacity(opacity);
+    item.setAlignment(alignment);
 
     m_items.append(item);
     m_selectedItemIndex = m_items.size() - 1;
     update();
     emit modified();
+    emit itemSelectionChanged();
     return m_selectedItemIndex;
 }
 
@@ -177,6 +201,7 @@ bool Canvas::selectItemAt(const QPoint &pos)
 {
     m_selectedItemIndex = findItemAt(pos);
     update();
+    emit itemSelectionChanged();
     return m_selectedItemIndex >= 0;
 }
 
@@ -186,6 +211,7 @@ void Canvas::clearItemSelection()
     m_isDraggingItem = false;
     m_isResizingItem = false;
     update();
+    emit itemSelectionChanged();
 }
 
 bool Canvas::startItemInteraction(const QPoint &pos)
@@ -240,6 +266,7 @@ void Canvas::finishItemInteraction()
 {
     m_isDraggingItem = false;
     m_isResizingItem = false;
+    emit itemSelectionChanged();
 }
 
 bool Canvas::hasSelectedItem() const
@@ -262,6 +289,7 @@ bool Canvas::editSelectedText(const QString &text, const QFont &font)
     item.setFont(font);
     update();
     emit modified();
+    emit itemSelectionChanged();
     return true;
 }
 
@@ -295,6 +323,68 @@ bool Canvas::updateSelectedTextFont(const QFont &font)
     }
 
     item.setFont(font);
+    update();
+    emit modified();
+    return true;
+}
+
+bool Canvas::hasSelectedText() const
+{
+    return hasSelectedItem() && m_items[m_selectedItemIndex].type() == CanvasItem::Text;
+}
+
+QFont Canvas::selectedTextFont() const
+{
+    return hasSelectedText() ? m_items[m_selectedItemIndex].font() : QFont();
+}
+
+Qt::Alignment Canvas::selectedTextAlignment() const
+{
+    return hasSelectedText() ? m_items[m_selectedItemIndex].alignment() : Qt::AlignLeft;
+}
+
+qreal Canvas::selectedTextOpacity() const
+{
+    return hasSelectedText() ? m_items[m_selectedItemIndex].opacity() : 1.0;
+}
+
+QPointF Canvas::selectedItemPosition() const
+{
+    return hasSelectedItem() ? m_items[m_selectedItemIndex].startPoint() : QPointF();
+}
+
+bool Canvas::moveSelectedItemTo(const QPointF &position)
+{
+    if (!hasSelectedItem()) {
+        return false;
+    }
+
+    CanvasItem &item = m_items[m_selectedItemIndex];
+    item.moveBy(position - item.startPoint());
+    update();
+    emit modified();
+    return true;
+}
+
+bool Canvas::updateSelectedTextAlignment(Qt::Alignment alignment)
+{
+    if (!hasSelectedText()) {
+        return false;
+    }
+
+    m_items[m_selectedItemIndex].setAlignment(alignment);
+    update();
+    emit modified();
+    return true;
+}
+
+bool Canvas::updateSelectedTextOpacity(qreal opacity)
+{
+    if (!hasSelectedText()) {
+        return false;
+    }
+
+    m_items[m_selectedItemIndex].setOpacity(opacity);
     update();
     emit modified();
     return true;
@@ -334,6 +424,7 @@ bool Canvas::resizeDocument(const QSize &newSize, const QColor &fillColor)
 
     m_documentSize = newSize;
     m_layerManager->setDocumentSize(m_documentSize);
+    clearMarqueeSelection();
     updateViewport();
     update();
     emit modified();
@@ -361,6 +452,8 @@ bool Canvas::cropDocument(const QRect &cropRect)
 
     m_documentSize = normalizedRect.size();
     m_layerManager->setDocumentSize(m_documentSize);
+    clearMarqueeSelection();
+    emit itemSelectionChanged();
     updateViewport();
     update();
     emit modified();
@@ -397,6 +490,8 @@ bool Canvas::rotateDocument90(bool clockwise)
 
     m_documentSize.transpose();
     m_layerManager->setDocumentSize(m_documentSize);
+    clearMarqueeSelection();
+    emit itemSelectionChanged();
     updateViewport();
     update();
     emit modified();
@@ -440,6 +535,8 @@ bool Canvas::flipDocument(bool horizontal, bool vertical)
         item.setEndPoint(end);
     }
 
+    clearMarqueeSelection();
+    emit itemSelectionChanged();
     update();
     emit modified();
     return true;
@@ -480,6 +577,36 @@ bool Canvas::clearCurrentLayer()
         m_commandHistory->push(new DrawCommand(layer, beforeImage, afterImage));
     }
 
+    update();
+    emit modified();
+    return true;
+}
+
+bool Canvas::placeImage(const QImage &image)
+{
+    if (image.isNull()) {
+        return false;
+    }
+
+    QImage placed = image;
+    if (placed.width() > m_documentSize.width() || placed.height() > m_documentSize.height()) {
+        placed = placed.scaled(m_documentSize, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+    }
+
+    Layer *layer = m_layerManager->addLayer(tr("Placed Image"));
+    if (!layer) {
+        return false;
+    }
+
+    QImage targetImage(m_documentSize, QImage::Format_ARGB32);
+    targetImage.fill(Qt::transparent);
+
+    QPainter painter(&targetImage);
+    painter.setRenderHint(QPainter::SmoothPixmapTransform, true);
+    painter.drawImage(QPoint((m_documentSize.width() - placed.width()) / 2, (m_documentSize.height() - placed.height()) / 2), placed);
+    painter.end();
+
+    *layer->getImage() = targetImage;
     update();
     emit modified();
     return true;
@@ -619,6 +746,132 @@ void Canvas::setBackgroundMode(BackgroundMode mode)
 
     m_backgroundMode = mode;
     update();
+}
+
+void Canvas::setMarqueeSelection(const QRect &rect, bool inverted)
+{
+    const QRect clamped = rect.normalized().intersected(QRect(QPoint(0, 0), m_documentSize));
+    if (clamped.width() < 2 || clamped.height() < 2) {
+        clearMarqueeSelection();
+        return;
+    }
+
+    m_marqueeRect = clamped;
+    m_hasMarquee = true;
+    m_marqueeInverted = inverted;
+    if (m_antsTimer && !m_antsTimer->isActive()) {
+        m_antsTimer->start();
+    }
+    update();
+    emit marqueeSelectionChanged();
+}
+
+void Canvas::clearMarqueeSelection()
+{
+    if (!m_hasMarquee) {
+        return;
+    }
+
+    m_hasMarquee = false;
+    m_marqueeInverted = false;
+    m_marqueeRect = QRect();
+    if (m_antsTimer) {
+        m_antsTimer->stop();
+    }
+    update();
+    emit marqueeSelectionChanged();
+}
+
+void Canvas::selectAllMarquee()
+{
+    m_marqueeRect = QRect(QPoint(0, 0), m_documentSize);
+    m_hasMarquee = true;
+    m_marqueeInverted = false;
+    if (m_antsTimer) {
+        m_antsTimer->start();
+    }
+    update();
+    emit marqueeSelectionChanged();
+}
+
+void Canvas::invertMarqueeSelection()
+{
+    if (!m_hasMarquee) {
+        selectAllMarquee();
+        return;
+    }
+
+    m_marqueeInverted = !m_marqueeInverted;
+    update();
+    emit marqueeSelectionChanged();
+}
+
+QPainterPath Canvas::marqueePath() const
+{
+    QPainterPath path;
+    if (!m_hasMarquee) {
+        return path;
+    }
+
+    const QRect docRect(QPoint(0, 0), m_documentSize);
+    const QRect selection = m_marqueeRect.intersected(docRect);
+    if (m_marqueeInverted) {
+        path.addRect(docRect);
+        QPainterPath hole;
+        hole.addRect(selection);
+        path = path.subtracted(hole);
+    } else {
+        path.addRect(selection);
+    }
+    return path;
+}
+
+QRegion Canvas::marqueeUpdateRegion() const
+{
+    QRegion region;
+    if (!m_hasMarquee) {
+        return region;
+    }
+
+    const auto borderRegion = [](const QRectF &viewRect) {
+        const QRect outer = viewRect.toAlignedRect().adjusted(-4, -4, 4, 4);
+        const QRect inner = outer.adjusted(4, 4, -4, -4);
+        QRegion border(outer);
+        border -= QRegion(inner);
+        return border;
+    };
+
+    const QRectF selectionRect(m_viewOffset.x() + m_marqueeRect.x() * m_zoomLevel,
+                               m_viewOffset.y() + m_marqueeRect.y() * m_zoomLevel,
+                               m_marqueeRect.width() * m_zoomLevel,
+                               m_marqueeRect.height() * m_zoomLevel);
+    region = borderRegion(selectionRect);
+
+    if (m_marqueeInverted) {
+        const QRectF docRect(m_viewOffset.x(), m_viewOffset.y(),
+                             m_documentSize.width() * m_zoomLevel,
+                             m_documentSize.height() * m_zoomLevel);
+        region += borderRegion(docRect);
+    }
+
+    return region.intersected(QRegion(rect()));
+}
+
+void Canvas::clipPainterToMarquee(QPainter &painter) const
+{
+    if (m_hasMarquee) {
+        painter.setClipPath(marqueePath(), Qt::IntersectClip);
+    }
+}
+
+bool Canvas::isPointSelected(const QPoint &point) const
+{
+    if (!m_hasMarquee) {
+        return true;
+    }
+
+    const bool inside = m_marqueeRect.contains(point);
+    return m_marqueeInverted ? !inside : inside;
 }
 
 void Canvas::setZoomLevel(qreal zoom)
@@ -765,7 +1018,10 @@ void Canvas::paintEvent(QPaintEvent *event)
     painter.scale(m_zoomLevel, m_zoomLevel);
     drawCanvasItems(painter, true);
     if (m_currentTool) {
+        painter.save();
+        clipPainterToMarquee(painter);
         m_currentTool->drawOverlay(painter);
+        painter.restore();
     }
     painter.restore();
 
@@ -780,6 +1036,35 @@ void Canvas::paintEvent(QPaintEvent *event)
     painter.setPen(QPen(ThemeManager::instance()->borderColor(), 1));
     painter.setBrush(Qt::NoBrush);
     painter.drawRect(canvasRect.adjusted(0, 0, -1, -1));
+
+    if (m_hasMarquee) {
+        const QRectF viewRect(m_viewOffset.x() + m_marqueeRect.x() * m_zoomLevel,
+                              m_viewOffset.y() + m_marqueeRect.y() * m_zoomLevel,
+                              m_marqueeRect.width() * m_zoomLevel,
+                              m_marqueeRect.height() * m_zoomLevel);
+        QRectF border = viewRect.adjusted(-0.5, -0.5, -0.5, -0.5);
+        QPen light(Qt::white, 1, Qt::SolidLine);
+        light.setDashPattern({4, 4});
+        light.setDashOffset(m_antsOffset);
+        painter.setPen(light);
+        painter.setBrush(Qt::NoBrush);
+        painter.drawRect(border);
+
+        QPen dark(QColor(0, 0, 0, 220), 1, Qt::SolidLine);
+        dark.setDashPattern({4, 4});
+        dark.setDashOffset(m_antsOffset + 4);
+        painter.setPen(dark);
+        painter.drawRect(border);
+
+        if (m_marqueeInverted) {
+            const QRectF docBorder(m_viewOffset.x() - 0.5, m_viewOffset.y() - 0.5,
+                                   m_documentSize.width() * m_zoomLevel, m_documentSize.height() * m_zoomLevel);
+            painter.setPen(light);
+            painter.drawRect(docBorder);
+            painter.setPen(dark);
+            painter.drawRect(docBorder);
+        }
+    }
 
     if (m_showBrushCursor && !m_touchMode && m_currentTool && shouldShowBrushCursor() && rect().contains(mapFromGlobal(QCursor::pos()))) {
         const QPoint cursorPos = mapFromGlobal(QCursor::pos());
@@ -900,6 +1185,7 @@ void Canvas::mouseReleaseEvent(QMouseEvent *event)
     }
 
     if (m_currentTool) {
+        finishStabilizedStroke(canvasPos, event->position(), event->globalPosition(), event->modifiers(), m_tabletPressure);
         m_currentTool->mouseReleaseEvent(event, canvasPos, m_tabletPressure);
     }
 
@@ -959,6 +1245,7 @@ void Canvas::tabletEvent(QTabletEvent *event)
         } else if (event->type() == QEvent::TabletMove) {
             m_currentTool->mouseMoveEvent(&mouseEvent, drawPos, m_tabletPressure);
         } else if (event->type() == QEvent::TabletRelease) {
+            finishStabilizedStroke(canvasPos, QPointF(localPos), event->globalPosition(), event->modifiers(), m_tabletPressure);
             m_currentTool->mouseReleaseEvent(&mouseEvent, canvasPos, m_tabletPressure);
         }
     }
@@ -1114,6 +1401,7 @@ void Canvas::finishToolStroke(const QPoint &canvasPoint)
     m_isTouchDrawing = false;
     if (m_currentTool) {
         const QPoint localPos = canvasToView(canvasPoint);
+        finishStabilizedStroke(canvasPoint, QPointF(localPos), QPointF(mapToGlobal(localPos)), Qt::NoModifier, 1.0);
         QMouseEvent releaseEvent(QEvent::MouseButtonRelease, QPointF(localPos), QPointF(mapToGlobal(localPos)), Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
         m_currentTool->mouseReleaseEvent(&releaseEvent, canvasPoint, 1.0);
     }
@@ -1155,6 +1443,23 @@ QPoint Canvas::stabilizedPoint(const QPoint &raw)
 
     m_stabilizedPoint = next;
     return next.toPoint();
+}
+
+void Canvas::finishStabilizedStroke(const QPoint &canvasPos, const QPointF &viewPos, const QPointF &globalPos, Qt::KeyboardModifiers modifiers, qreal pressure)
+{
+    if (!m_currentTool || !m_currentTool->supportsStabilization() || m_currentTool->getStabilization() < 0.01) {
+        return;
+    }
+    if (!pointInDocument(canvasPos)) {
+        return;
+    }
+
+    const qreal stabilization = m_currentTool->getStabilization();
+    m_currentTool->setStabilization(0.0);
+    QMouseEvent finishEvent(QEvent::MouseMove, viewPos, globalPos, Qt::NoButton, Qt::LeftButton, modifiers);
+    m_currentTool->mouseMoveEvent(&finishEvent, canvasPos, pressure);
+    m_currentTool->setStabilization(stabilization);
+    m_stabilizedPoint = QPointF(canvasPos);
 }
 
 QPoint Canvas::viewToCanvas(const QPoint &viewPoint) const

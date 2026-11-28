@@ -1,18 +1,25 @@
 #include "shortcutsdialog.h"
-#include "../thememanager.h"
-#include <QVBoxLayout>
-#include <QHBoxLayout>
-#include <QLabel>
-#include <QTableWidget>
-#include <QHeaderView>
-#include <QPushButton>
-#include <QDialogButtonBox>
 
-ShortcutsDialog::ShortcutsDialog(QWidget *parent)
+#include <QDialogButtonBox>
+#include <QHBoxLayout>
+#include <QHash>
+#include <QHeaderView>
+#include <QKeySequenceEdit>
+#include <QLabel>
+#include <QMessageBox>
+#include <QPushButton>
+#include <QTableWidget>
+#include <QVBoxLayout>
+
+ShortcutsDialog::ShortcutsDialog(const QList<QPair<QString, QList<QKeySequence>>> &shortcuts,
+                                 const QList<QList<QKeySequence>> &defaults,
+                                 QWidget *parent)
     : QDialog(parent)
+    , m_shortcuts(shortcuts)
+    , m_defaults(defaults)
 {
     setWindowTitle(tr("Keyboard Shortcuts"));
-    resize(500, 600);
+    resize(640, 640);
     setupUI();
 }
 
@@ -20,141 +27,116 @@ void ShortcutsDialog::setupUI()
 {
     QVBoxLayout *mainLayout = new QVBoxLayout(this);
     mainLayout->setContentsMargins(16, 16, 16, 16);
-    mainLayout->setSpacing(16);
+    mainLayout->setSpacing(12);
 
     QLabel *titleLabel = new QLabel(tr("Keyboard Shortcuts"), this);
     QFont titleFont = titleLabel->font();
     titleFont.setBold(true);
     titleFont.setPointSize(14);
     titleLabel->setFont(titleFont);
-    titleLabel->setAlignment(Qt::AlignCenter);
     mainLayout->addWidget(titleLabel);
 
+    QLabel *hintLabel = new QLabel(tr("Click a field and press the keys you want. The alternate column is optional and is kept alongside the first shortcut. Leave both blank to remove the shortcut."), this);
+    hintLabel->setWordWrap(true);
+    mainLayout->addWidget(hintLabel);
+
     QTableWidget *table = new QTableWidget(this);
-    table->setColumnCount(2);
-    table->setHorizontalHeaderLabels(QStringList() << tr("Shortcut") << tr("Description"));
-    table->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
-    table->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
+    table->setColumnCount(3);
+    table->setHorizontalHeaderLabels(QStringList() << tr("Action") << tr("Shortcut") << tr("Alternate"));
+    table->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
+    table->horizontalHeader()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
+    table->horizontalHeader()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
+    table->verticalHeader()->setVisible(false);
     table->setSelectionMode(QAbstractItemView::NoSelection);
     table->setEditTriggers(QAbstractItemView::NoEditTriggers);
     table->setAlternatingRowColors(true);
     table->setShowGrid(false);
+    table->setRowCount(m_shortcuts.size());
 
-    struct ShortcutInfo {
-        QString shortcut;
-        QString description;
-        QString category;
+    const auto addEditor = [this, table](int row, int column, const QKeySequence &sequence) {
+        auto *editor = new QKeySequenceEdit(sequence, table);
+        editor->setMaximumSequenceLength(1);
+        editor->setClearButtonEnabled(true);
+        editor->setMinimumWidth(150);
+
+        QWidget *holder = new QWidget(table);
+        QHBoxLayout *holderLayout = new QHBoxLayout(holder);
+        holderLayout->setContentsMargins(4, 2, 4, 2);
+        holderLayout->addWidget(editor);
+        table->setCellWidget(row, column, holder);
+        return editor;
     };
 
-    QList<ShortcutInfo> shortcuts = {
-        // File
-        {"Ctrl+N", tr("New document"), tr("File")},
-        {"Ctrl+O", tr("Open file"), tr("File")},
-        {"Ctrl+S", tr("Save"), tr("File")},
-        {"Ctrl+Shift+S", tr("Save As"), tr("File")},
-        {"Ctrl+P", tr("Print"), tr("File")},
-
-        // Edit
-        {"Ctrl+Z", tr("Undo"), tr("Edit")},
-        {"Ctrl+Y", tr("Redo"), tr("Edit")},
-        {"Ctrl+X", tr("Cut"), tr("Edit")},
-        {"Ctrl+C", tr("Copy"), tr("Edit")},
-        {"Ctrl+V", tr("Paste"), tr("Edit")},
-        {"Ctrl+A", tr("Select All"), tr("Edit")},
-        {"Ctrl+D", tr("Deselect"), tr("Edit")},
-
-        // View
-        {"Ctrl++", tr("Zoom In"), tr("View")},
-        {"Ctrl+-", tr("Zoom Out"), tr("View")},
-        {"Ctrl+0", tr("Zoom to Fit"), tr("View")},
-        {"Ctrl+1", tr("Actual Size"), tr("View")},
-        {"Space+Drag", tr("Pan Canvas"), tr("View")},
-        {"Ctrl+Wheel", tr("Zoom"), tr("View")},
-
-        // Tools
-        {"B", tr("Brush Tool"), tr("Tools")},
-        {"P", tr("Pen Tool"), tr("Tools")},
-        {"N", tr("Pencil Tool"), tr("Tools")},
-        {"E", tr("Eraser Tool"), tr("Tools")},
-        {"L", tr("Line Tool"), tr("Tools")},
-        {"R", tr("Rectangle Tool"), tr("Tools")},
-        {"O", tr("Ellipse Tool"), tr("Tools")},
-        {"Y", tr("Polygon Tool"), tr("Tools")},
-        {"S", tr("Select Tool"), tr("Tools")},
-        {"T", tr("Text Tool"), tr("Tools")},
-        {"F", tr("Fill Tool"), tr("Tools")},
-        {"A", tr("Spray Tool"), tr("Tools")},
-        {"C", tr("Calligraphy Tool"), tr("Tools")},
-
-        // Brush
-        {"[", tr("Decrease Brush Size"), tr("Brush")},
-        {"]", tr("Increase Brush Size"), tr("Brush")},
-        {"Shift+[", tr("Decrease Brush Hardness"), tr("Brush")},
-        {"Shift+]", tr("Increase Brush Hardness"), tr("Brush")},
-        {"1-9", tr("Set Brush Opacity (10%-90%)"), tr("Brush")},
-        {"0", tr("Set Brush Opacity (100%)"), tr("Brush")},
-
-        // Layer
-        {"Ctrl+Shift+N", tr("New Layer"), tr("Layer")},
-        {"Ctrl+E", tr("Merge Down"), tr("Layer")},
-        {"Ctrl+Shift+E", tr("Merge All Visible"), tr("Layer")},
-        {"Ctrl+Shift+F", tr("Flatten Image"), tr("Layer")},
-        {"Ctrl+G", tr("Group Layers"), tr("Layer")},
-        {"Ctrl+Shift+G", tr("Ungroup Layers"), tr("Layer")},
-
-        // Navigation
-        {"Ctrl+Tab", tr("Next Layer"), tr("Navigation")},
-        {"Ctrl+Shift+Tab", tr("Previous Layer"), tr("Navigation")},
-        {"Home", tr("First Layer"), tr("Navigation")},
-        {"End", tr("Last Layer"), tr("Navigation")},
-
-        // Misc
-        {"F1", tr("Help"), tr("Help")},
-        {"Ctrl+K", tr("Keyboard Shortcuts"), tr("Help")},
-        {"Ctrl+,", tr("Preferences"), tr("Settings")},
-    };
-
-    QSet<QString> categories;
-    for (const auto &s : shortcuts) {
-        categories.insert(s.category);
+    for (int row = 0; row < m_shortcuts.size(); ++row) {
+        const QList<QKeySequence> sequences = m_shortcuts.at(row).second;
+        table->setItem(row, 0, new QTableWidgetItem(m_shortcuts.at(row).first));
+        m_primaryEditors.append(addEditor(row, 1, sequences.value(0)));
+        m_alternateEditors.append(addEditor(row, 2, sequences.value(1)));
+        table->setRowHeight(row, 34);
     }
 
-    table->setRowCount(shortcuts.size() + categories.size());
+    mainLayout->addWidget(table, 1);
 
-    int row = 0;
-    QString currentCategory;
-    for (const auto &s : shortcuts) {
-        if (s.category != currentCategory) {
-            currentCategory = s.category;
-            QTableWidgetItem *catItem = new QTableWidgetItem(s.category);
-            QFont catFont = catItem->font();
-            catFont.setBold(true);
-            catFont.setPointSize(11);
-            catItem->setFont(catFont);
-            catItem->setBackground(ThemeManager::instance()->accentColor().lighter(150));
-            catItem->setForeground(ThemeManager::instance()->textColor());
-            table->setItem(row, 0, catItem);
-            table->setSpan(row, 0, 1, 2);
-            row++;
-        }
-
-        QTableWidgetItem *shortcutItem = new QTableWidgetItem(s.shortcut);
-        QFont scFont = shortcutItem->font();
-        scFont.setFamily("Consolas, Monaco, monospace");
-        shortcutItem->setFont(scFont);
-        shortcutItem->setTextAlignment(Qt::AlignCenter);
-
-        QTableWidgetItem *descItem = new QTableWidgetItem(s.description);
-
-        table->setItem(row, 0, shortcutItem);
-        table->setItem(row, 1, descItem);
-        row++;
-    }
-
-    mainLayout->addWidget(table);
-
-    // Buttons
-    QDialogButtonBox *buttonBox = new QDialogButtonBox(QDialogButtonBox::Ok, this);
-    connect(buttonBox, &QDialogButtonBox::accepted, this, &QDialog::accept);
+    QDialogButtonBox *buttonBox = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
+    QPushButton *resetButton = buttonBox->addButton(tr("Reset to Defaults"), QDialogButtonBox::ResetRole);
+    connect(resetButton, &QPushButton::clicked, this, &ShortcutsDialog::resetToDefaults);
+    connect(buttonBox, &QDialogButtonBox::accepted, this, &ShortcutsDialog::accept);
+    connect(buttonBox, &QDialogButtonBox::rejected, this, &QDialog::reject);
     mainLayout->addWidget(buttonBox);
+}
+
+void ShortcutsDialog::resetToDefaults()
+{
+    for (int i = 0; i < m_primaryEditors.size() && i < m_defaults.size(); ++i) {
+        const QList<QKeySequence> sequences = m_defaults.at(i);
+        m_primaryEditors.at(i)->setKeySequence(sequences.value(0));
+        m_alternateEditors.at(i)->setKeySequence(sequences.value(1));
+    }
+}
+
+QList<QList<QKeySequence>> ShortcutsDialog::keySequences() const
+{
+    QList<QList<QKeySequence>> result;
+    result.reserve(m_primaryEditors.size());
+
+    for (int i = 0; i < m_primaryEditors.size(); ++i) {
+        QList<QKeySequence> sequences;
+        const QKeySequence primary = m_primaryEditors.at(i)->keySequence();
+        const QKeySequence alternate = m_alternateEditors.at(i)->keySequence();
+        if (!primary.isEmpty()) {
+            sequences.append(primary);
+        }
+        if (!alternate.isEmpty() && alternate != primary) {
+            sequences.append(alternate);
+        }
+        result.append(sequences);
+    }
+
+    return result;
+}
+
+void ShortcutsDialog::accept()
+{
+    QHash<QString, QString> used;
+    for (int i = 0; i < m_primaryEditors.size(); ++i) {
+        const QList<QKeySequence> sequences = QList<QKeySequence>()
+            << m_primaryEditors.at(i)->keySequence()
+            << m_alternateEditors.at(i)->keySequence();
+        for (const QKeySequence &sequence : sequences) {
+            if (sequence.isEmpty()) {
+                continue;
+            }
+
+            const QString portable = sequence.toString(QKeySequence::PortableText);
+            if (used.contains(portable)) {
+                QMessageBox::warning(this, tr("Shortcut Conflict"),
+                                     tr("%1 is already assigned to %2.")
+                                         .arg(sequence.toString(QKeySequence::NativeText), used.value(portable)));
+                return;
+            }
+            used.insert(portable, m_shortcuts.at(i).first);
+        }
+    }
+
+    QDialog::accept();
 }

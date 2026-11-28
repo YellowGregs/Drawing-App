@@ -23,7 +23,7 @@ public:
     explicit ToolOptionsWidget(QWidget *parent = nullptr);
     ~ToolOptionsWidget();
 
-    void setCanvas(Canvas *canvas) { m_canvas = canvas; }
+    void setCanvas(Canvas *canvas);
     void setTool(Tool *tool);
     void refresh();
 
@@ -51,6 +51,9 @@ private slots:
     void onFontFamilyChanged(const QString &family);
     void onTextBoldToggled(bool checked);
     void onTextItalicToggled(bool checked);
+    void onTextPositionChanged();
+    void onTextAlignmentChanged(int index);
+    void onTextOpacityChanged(int value);
 
 private:
     void setupUI();
@@ -98,6 +101,11 @@ private:
     QFontComboBox *m_fontFamilyCombo;
     QCheckBox *m_boldCheckBox;
     QCheckBox *m_italicCheckBox;
+    QSpinBox *m_textXSpinBox;
+    QSpinBox *m_textYSpinBox;
+    QComboBox *m_textAlignCombo;
+    QSlider *m_textOpacitySlider;
+    QLabel *m_textOpacityLabel;
 
     // Layout helper
     QWidget* createSection(const QString &title);

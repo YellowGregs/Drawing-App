@@ -57,6 +57,7 @@ void CalligraphyTool::mouseReleaseEvent(QMouseEvent *event, const QPoint &pos, q
         Layer *currentLayer = m_canvas->getLayerManager()->getCurrentLayer();
         if (currentLayer && !currentLayer->isLocked()) {
             QPainter painter(currentLayer->getImage());
+            m_canvas->clipPainterToMarquee(painter);
             painter.setCompositionMode(QPainter::CompositionMode_SourceOver);
             painter.drawImage(0, 0, m_strokeBuffer);
             painter.end();

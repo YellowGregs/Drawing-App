@@ -167,8 +167,15 @@ void ToolOptionsWidget::createBrushSection()
     styleLayout->addWidget(new QLabel(tr("Stroke:"), this));
     m_brushStyleCombo = new QComboBox(this);
     m_brushStyleCombo->addItem(tr("Soft Round"), BrushTool::SoftRound);
+    m_brushStyleCombo->addItem(tr("Hard Round"), BrushTool::HardRound);
+    m_brushStyleCombo->addItem(tr("Airbrush"), BrushTool::Airbrush);
+    m_brushStyleCombo->addItem(tr("Watercolor"), BrushTool::Watercolor);
+    m_brushStyleCombo->addItem(tr("Ink"), BrushTool::Ink);
     m_brushStyleCombo->addItem(tr("Square"), BrushTool::Square);
     m_brushStyleCombo->addItem(tr("Marker"), BrushTool::Marker);
+    m_brushStyleCombo->addItem(tr("Chisel"), BrushTool::Chisel);
+    m_brushStyleCombo->addItem(tr("Chalk"), BrushTool::Chalk);
+    m_brushStyleCombo->addItem(tr("Bristle"), BrushTool::Bristle);
     styleLayout->addWidget(m_brushStyleCombo);
     layout->addLayout(styleLayout);
 
@@ -287,6 +294,41 @@ void ToolOptionsWidget::createTextSection()
     styleLayout->addStretch();
     layout->addLayout(styleLayout);
 
+    // Position
+    QHBoxLayout *positionLayout = new QHBoxLayout();
+    positionLayout->addWidget(new QLabel(tr("X:"), this));
+    m_textXSpinBox = new QSpinBox(this);
+    m_textXSpinBox->setRange(-20000, 20000);
+    m_textXSpinBox->setEnabled(false);
+    positionLayout->addWidget(m_textXSpinBox);
+    positionLayout->addWidget(new QLabel(tr("Y:"), this));
+    m_textYSpinBox = new QSpinBox(this);
+    m_textYSpinBox->setRange(-20000, 20000);
+    m_textYSpinBox->setEnabled(false);
+    positionLayout->addWidget(m_textYSpinBox);
+    layout->addLayout(positionLayout);
+
+    // Alignment
+    QHBoxLayout *alignLayout = new QHBoxLayout();
+    alignLayout->addWidget(new QLabel(tr("Align:"), this));
+    m_textAlignCombo = new QComboBox(this);
+    m_textAlignCombo->addItem(tr("Left"), int(Qt::AlignLeft));
+    m_textAlignCombo->addItem(tr("Center"), int(Qt::AlignHCenter));
+    m_textAlignCombo->addItem(tr("Right"), int(Qt::AlignRight));
+    alignLayout->addWidget(m_textAlignCombo);
+    layout->addLayout(alignLayout);
+
+    // Opacity
+    QHBoxLayout *opacityLayout = new QHBoxLayout();
+    opacityLayout->addWidget(new QLabel(tr("Opacity:"), this));
+    m_textOpacitySlider = new QSlider(Qt::Horizontal, this);
+    m_textOpacitySlider->setRange(0, 100);
+    m_textOpacitySlider->setValue(100);
+    opacityLayout->addWidget(m_textOpacitySlider);
+    m_textOpacityLabel = new QLabel(tr("100%"), this);
+    opacityLayout->addWidget(m_textOpacityLabel);
+    layout->addLayout(opacityLayout);
+
     connect(m_fontFamilyCombo, &QFontComboBox::currentFontChanged, this, [this](const QFont &font) {
         onFontFamilyChanged(font.family());
     });
@@ -294,6 +336,10 @@ void ToolOptionsWidget::createTextSection()
             this, &ToolOptionsWidget::onFontSizeChanged);
     connect(m_boldCheckBox, &QCheckBox::toggled, this, &ToolOptionsWidget::onTextBoldToggled);
     connect(m_italicCheckBox, &QCheckBox::toggled, this, &ToolOptionsWidget::onTextItalicToggled);
+    connect(m_textXSpinBox, QOverload<int>::of(&QSpinBox::valueChanged), this, &ToolOptionsWidget::onTextPositionChanged);
+    connect(m_textYSpinBox, QOverload<int>::of(&QSpinBox::valueChanged), this, &ToolOptionsWidget::onTextPositionChanged);
+    connect(m_textAlignCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, &ToolOptionsWidget::onTextAlignmentChanged);
+    connect(m_textOpacitySlider, &QSlider::valueChanged, this, &ToolOptionsWidget::onTextOpacityChanged);
 }
 
 QWidget* ToolOptionsWidget::createSection(const QString &title)
@@ -313,6 +359,17 @@ void ToolOptionsWidget::addSeparator()
         line->setFrameShape(QFrame::HLine);
         line->setStyleSheet("color: " + ThemeManager::instance()->borderColor().name() + ";");
         layout->addWidget(line);
+    }
+}
+
+void ToolOptionsWidget::setCanvas(Canvas *canvas)
+{
+    m_canvas = canvas;
+    if (m_canvas) {
+        connect(m_canvas, &Canvas::itemSelectionChanged, this, [this]() {
+            updateVisibility();
+            updateFromTool();
+        });
     }
 }
 
@@ -348,6 +405,14 @@ void ToolOptionsWidget::updateFromTool()
     m_spacingSlider->blockSignals(true);
     m_stabilizerSlider->blockSignals(true);
     m_brushStyleCombo->blockSignals(true);
+    m_fontFamilyCombo->blockSignals(true);
+    m_fontSizeSpinBox->blockSignals(true);
+    m_boldCheckBox->blockSignals(true);
+    m_italicCheckBox->blockSignals(true);
+    m_textXSpinBox->blockSignals(true);
+    m_textYSpinBox->blockSignals(true);
+    m_textAlignCombo->blockSignals(true);
+    m_textOpacitySlider->blockSignals(true);
 
     m_sizeSpinBox->setValue(m_currentTool->getSize());
     m_sizeSlider->setValue(qMin(m_currentTool->getSize(), 500));
@@ -368,13 +433,43 @@ void ToolOptionsWidget::updateFromTool()
         }
     }
 
-    if (TextTool *textTool = qobject_cast<TextTool*>(m_currentTool)) {
-        const QFont font = textTool->getFont();
-        m_fontFamilyCombo->setCurrentFont(font);
-        m_fontSizeSpinBox->setValue(font.pointSize() > 0 ? font.pointSize() : 24);
-        m_boldCheckBox->setChecked(font.bold());
-        m_italicCheckBox->setChecked(font.italic());
+    TextTool *textTool = qobject_cast<TextTool*>(m_currentTool);
+    const bool textSelected = m_canvas && m_canvas->hasSelectedText();
+    QFont textFont;
+    if (textSelected) {
+        textFont = m_canvas->selectedTextFont();
+    } else if (textTool) {
+        textFont = textTool->getFont();
     }
+    if (textSelected || textTool) {
+        m_fontFamilyCombo->setCurrentFont(textFont);
+        m_fontSizeSpinBox->setValue(textFont.pointSize() > 0 ? textFont.pointSize() : 24);
+        m_boldCheckBox->setChecked(textFont.bold());
+        m_italicCheckBox->setChecked(textFont.italic());
+    }
+
+    m_textXSpinBox->setEnabled(textSelected);
+    m_textYSpinBox->setEnabled(textSelected);
+    m_textOpacitySlider->setEnabled(textSelected || textTool != nullptr);
+    m_textOpacityLabel->setEnabled(textSelected || textTool != nullptr);
+    if (textSelected) {
+        if (textTool) {
+            textTool->setAlignment(m_canvas->selectedTextAlignment());
+        }
+        const QPointF position = m_canvas->selectedItemPosition();
+        m_textXSpinBox->setValue(qRound(position.x()));
+        m_textYSpinBox->setValue(qRound(position.y()));
+        m_textOpacitySlider->setValue(qRound(m_canvas->selectedTextOpacity() * 100));
+        const int alignIndex = m_textAlignCombo->findData(int(m_canvas->selectedTextAlignment()));
+        m_textAlignCombo->setCurrentIndex(qMax(0, alignIndex));
+    } else {
+        m_textXSpinBox->setValue(0);
+        m_textYSpinBox->setValue(0);
+        m_textOpacitySlider->setValue(textTool ? qRound(textTool->getOpacity() * 100) : 100);
+        const int alignIndex = m_textAlignCombo->findData(int(textTool ? textTool->getAlignment() : Qt::AlignLeft));
+        m_textAlignCombo->setCurrentIndex(qMax(0, alignIndex));
+    }
+    m_textOpacityLabel->setText(QString("%1%").arg(m_textOpacitySlider->value()));
 
     if (RectangleTool *rectangleTool = qobject_cast<RectangleTool*>(m_currentTool)) {
         m_fillCheckBox->setChecked(rectangleTool->isFilled());
@@ -393,6 +488,14 @@ void ToolOptionsWidget::updateFromTool()
     m_spacingSlider->blockSignals(false);
     m_stabilizerSlider->blockSignals(false);
     m_brushStyleCombo->blockSignals(false);
+    m_fontFamilyCombo->blockSignals(false);
+    m_fontSizeSpinBox->blockSignals(false);
+    m_boldCheckBox->blockSignals(false);
+    m_italicCheckBox->blockSignals(false);
+    m_textXSpinBox->blockSignals(false);
+    m_textYSpinBox->blockSignals(false);
+    m_textAlignCombo->blockSignals(false);
+    m_textOpacitySlider->blockSignals(false);
 
     m_brushPreview->setSize(qMin(m_currentTool->getSize(), 46));
     m_brushPreview->setHardness(m_currentTool->getHardness());
@@ -417,7 +520,8 @@ void ToolOptionsWidget::updateVisibility()
     const bool brushBased = toolName == tr("Brush") || toolName == tr("Pen") || toolName == tr("Pencil") ||
                             toolName == tr("Eraser") || toolName == tr("Spray") || toolName == tr("Calligraphy");
 
-    m_brushSection->setVisible(brushBased);
+    const bool textSelected = m_canvas && m_canvas->hasSelectedText();
+    m_brushSection->setVisible(brushBased && !textSelected);
 
     const bool canStabilize = m_currentTool && m_currentTool->supportsStabilization();
     m_stabilizerSlider->setEnabled(canStabilize);
@@ -426,8 +530,8 @@ void ToolOptionsWidget::updateVisibility()
                                   toolName == tr("Ellipse") ||
                                   toolName == tr("Line") ||
                                   toolName == tr("Polygon"));
-    m_selectionSection->setVisible(toolName == tr("Select"));
-    m_textSection->setVisible(toolName == tr("Text"));
+    m_selectionSection->setVisible(toolName == tr("Select") && !textSelected);
+    m_textSection->setVisible(toolName == tr("Text") || textSelected);
 }
 
 void ToolOptionsWidget::onSizeChanged(int value)
@@ -538,4 +642,34 @@ void ToolOptionsWidget::onTextItalicToggled(bool checked)
 {
     Q_UNUSED(checked)
     onFontFamilyChanged(m_fontFamilyCombo->currentText());
+}
+
+void ToolOptionsWidget::onTextPositionChanged()
+{
+    if (m_canvas && m_canvas->hasSelectedText()) {
+        m_canvas->moveSelectedItemTo(QPointF(m_textXSpinBox->value(), m_textYSpinBox->value()));
+    }
+}
+
+void ToolOptionsWidget::onTextAlignmentChanged(int index)
+{
+    Q_UNUSED(index)
+    const Qt::Alignment alignment = Qt::Alignment(m_textAlignCombo->currentData().toInt());
+    if (TextTool *textTool = qobject_cast<TextTool*>(m_currentTool)) {
+        textTool->setAlignment(alignment);
+    }
+    if (m_canvas) {
+        m_canvas->updateSelectedTextAlignment(alignment);
+    }
+}
+
+void ToolOptionsWidget::onTextOpacityChanged(int value)
+{
+    if (TextTool *textTool = qobject_cast<TextTool*>(m_currentTool)) {
+        textTool->setOpacity(value / 100.0);
+    }
+    if (m_canvas) {
+        m_canvas->updateSelectedTextOpacity(value / 100.0);
+    }
+    m_textOpacityLabel->setText(QString("%1%").arg(value));
 }

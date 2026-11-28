@@ -12,7 +12,14 @@ public:
     enum StrokeStyle {
         SoftRound,
         Square,
-        Marker
+        Marker,
+        HardRound,
+        Airbrush,
+        Chisel,
+        Chalk,
+        Watercolor,
+        Ink,
+        Bristle
     };
 
     explicit BrushTool(Canvas *canvas, QObject *parent = nullptr);
